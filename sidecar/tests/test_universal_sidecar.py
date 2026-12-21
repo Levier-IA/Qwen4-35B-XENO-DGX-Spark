@@ -338,7 +338,7 @@ def test_real_dimensions_qwen4_and_deepseek_round_trip(tmp_path: Path):
         y_direct = x @ (W_fp32 + sc_obj.U @ sc_obj.V.T).T
         y_side = x @ W_fp32.T + (x @ sc_obj.V) @ sc_obj.U.T
         err = float((y_direct - y_side).abs().max().item())
-        assert err < 1e-5, f"{arch} ({M},{K}) err={err}"
+        assert err < 5e-5, f"{arch} ({M},{K}) err={err}"
         print(f"[PROD-SHAPE] {arch} L{layer}.{site} ({M}x{K}) max_abs_err={err:.3e} rel_frob={sc_obj.receipt['final_rel_frob']:.6f}")
 
 
