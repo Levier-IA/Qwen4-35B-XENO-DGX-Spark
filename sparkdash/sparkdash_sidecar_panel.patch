@@ -1,0 +1,788 @@
+diff --git a/server/index.js b/server/index.js
+index 61a63e3..f6f8650 100644
+--- a/server/index.js
++++ b/server/index.js
+@@ -24,6 +24,7 @@ import {
+   validateDecodeContextBudget,
+   validatePrefillBudget,
+ } from "./validate.js";
++import { registerSidecarRoutes } from "./sidecarProxy.js";
+ import { authStatus, authorizeUpgrade, createAuthMiddleware, createHostGuardMiddleware, isLoopbackBind, setTailscaleName } from "./auth.js";
+ import { inspectHealth } from "./health.js";
+ import { getSettings, updateSettings, loadSettings } from "./settings.js";
+@@ -80,6 +81,7 @@ import { createUnitHistoryRuntime, registerUnitHistoryRoutes } from "./metrics/U
+ import { CacheHistory } from "./metrics/CacheHistory.js";
+ import { LauncherStore } from "./llmlaunch/LauncherStore.js";
+ import { LauncherManager, defaultExec } from "./llmlaunch/LauncherManager.js";
++import { ModelSupervisor } from "./llmlaunch/ModelSupervisor.js";
+ import { discoverModelCandidates } from "./models/discovery.js";
+ import { ToolEvalStore } from "./tooleval/ToolEvalStore.js";
+ import { ToolEvalManager } from "./tooleval/ToolEvalManager.js";
+@@ -384,6 +386,12 @@ const launcherManager = new LauncherManager({
+   store: launcherStore,
+   onEvent: (event) => recordEvent(event),
+ });
++const modelSupervisor = new ModelSupervisor({
++  store: launcherStore,
++  manager: launcherManager,
++  resolveSpark: (sparkId) => registry.getSpark(sparkId),
++  onEvent: (event) => recordEvent(event),
++});
+ const allowLaunch = createRateLimiter(20, 60_000);
+ /** Launcher status reads and attach each cost an SSH exec. */
+ const allowLaunchProbe = createRateLimiter(60, 60_000);
+@@ -561,6 +569,7 @@ app.get("/api/auth/status", createHostGuardMiddleware(), (req, res) => {
+   res.json(authStatus(req));
+ });
+ app.use(createAuthMiddleware());
++registerSidecarRoutes(app, { getSparks: () => registry.sparks });
+ occupancy.register(app);
+ const trainingProgress = registerTrainingProgressRoutes(app, { getSparks: () => registry.sparks });
+ 
+@@ -786,6 +795,7 @@ app.delete("/api/sparks/:id", (req, res) => {
+     fleetEnergyTracker.invalidateMembership(registry.sparkIds);
+     stopMonitor(req.params.id);
+     launcherManager.removeSpark(req.params.id);
++    modelSupervisor.removeSpark(req.params.id);
+     launcherStatusCache.delete(req.params.id);
+     unitHistory.remove(req.params.id);
+     toolEvalManager.removeSpark(req.params.id);
+@@ -970,6 +980,7 @@ app.get("/api/sparks/:id/llm-launchers", async (req, res) => {
+   const body = {
+     launchers,
+     job: launcherManager.latestJob(spark.id) ? launcherManager.summary(launcherManager.latestJob(spark.id)) : null,
++    supervision: modelSupervisor.summary(spark.id),
+   };
+   // Status needs one SSH round trip, so it is opt-in (the panel asks once on open and after each job).
+   if (req.query.status === "1") {
+@@ -981,6 +992,14 @@ app.get("/api/sparks/:id/llm-launchers", async (req, res) => {
+   res.json(body);
+ });
+ 
++app.put("/api/sparks/:id/llm-supervisor", (req, res) => {
++  const spark = launcherContext(req, res);
++  if (!spark) return;
++  const result = modelSupervisor.update(spark.id, req.body);
++  if (!result.ok) return res.status(result.notFound ? 404 : 400).json({ error: result.error });
++  res.json({ supervision: modelSupervisor.summary(spark.id) });
++});
++
+ app.post("/api/sparks/:id/llm-launchers", (req, res) => {
+   const spark = launcherContext(req, res);
+   if (!spark) return;
+@@ -1038,7 +1057,7 @@ app.get("/api/sparks/:id/llm-launchers/jobs/:jobId", (req, res) => {
+   res.json(read);
+ });
+ 
+-for (const action of ["start", "stop", "attach"]) {
++for (const action of ["start", "stop", "attach", "switch"]) {
+   app.post(`/api/sparks/:id/llm-launchers/:lid/${action}`, (req, res) => {
+     const spark = launcherContext(req, res);
+     if (!spark) return;
+@@ -1048,14 +1067,23 @@ for (const action of ["start", "stop", "attach"]) {
+     if (!limiter(principalKey(req))) {
+       return rejectLimited(res, "Too many start/stop requests; try again shortly");
+     }
+-    const result = launcherManager.startJob(spark, launcher, action);
++    let result;
++    if (action === "switch") {
++      result = modelSupervisor.switchModel(spark, launcher, req.body?.fromLauncherId ?? null);
++    } else if (action === "start" && req.body?.supervise !== false) {
++      result = modelSupervisor.startModel(spark, launcher);
++    } else if (action === "stop") {
++      result = modelSupervisor.stopModel(spark, launcher);
++    } else {
++      result = launcherManager.startJob(spark, launcher, action);
++    }
+     if (!result.ok) {
+       return res.status(409).json({
+         error: `Another job is running on this Spark (${result.active.action} ${result.active.launcherName}). Wait for it or cancel it first.`,
+         active: result.active,
+       });
+     }
+-    res.status(202).json({ job: result.job });
++    res.status(202).json({ job: result.job, supervision: modelSupervisor.summary(spark.id) });
+   });
+ }
+ 
+@@ -1530,6 +1558,28 @@ app.get("/api/sparks/:id/llm/daily", (req, res) => {
+   res.json(llmDaily.getSeries(spark.id, port, { days }));
+ });
+ 
++/**
++ * Live request-activity feed rebuilt from the vLLM container json-log
++ * (local sparks only; read-only tailing — no load added to the LLM server).
++ */
++app.get("/api/sparks/:id/llm/activity", (req, res) => {
++  const spark = registry.getSpark(req.params.id);
++  if (!spark) return res.status(404).json({ error: "Spark not found" });
++  const monitor = monitors.get(req.params.id);
++  if (!monitor || typeof monitor.llmActivitySnapshot !== "function") {
++    return res.json({
++      status: "unavailable",
++      container: null,
++      requests: [],
++      engine: null,
++      spec: null,
++      updatedAt: null,
++      error: "monitor not running",
++    });
++  }
++  res.json(monitor.llmActivitySnapshot());
++});
++
+ /**
+  * Decode throughput benchmark (streaming, post-first-token tok/s).
+  *
+@@ -2948,6 +2998,7 @@ if (!startupPreflight.fatal) {
+       console.warn("[sparkDash] WARNING: remote bind without SPARKDASH_TOKEN is OPEN — anyone who can reach this port can change settings and power units off. Set SPARKDASH_TOKEN to require a token.");
+     }
+     startAllMonitors();
++    modelSupervisor.start();
+     alertsRuntime.start();
+     occupancy.start();
+     fleetEnergyRuntime.start();
+@@ -2980,6 +3031,7 @@ async function shutdown(signal) {
+     console.error("[sparkDash] failed to finalize benchmarks:", err.message);
+   }
+   try {
++    modelSupervisor.shutdown();
+     launcherManager.shutdown();
+     toolEvalManager.shutdown();
+   } catch (err) {
+diff --git a/server/sidecarProxy.js b/server/sidecarProxy.js
+new file mode 100644
+index 0000000..b917589
+--- /dev/null
++++ b/server/sidecarProxy.js
+@@ -0,0 +1,117 @@
++/**
++ * Express proxy routes forwarding `/api/sparks/:id/sidecars/*` to the local
++ * Universal Lossless Low-Rank Sidecar daemon (`sidecar_ctl.py` on 127.0.0.1:8899).
++ */
++
++const DEFAULT_CTL_URL = (process.env.SIDECAR_CTL_URL || "http://127.0.0.1:8899").replace(/\/+$/, "");
++
++async function forwardJson(res, targetUrl, { method = "GET", body, timeoutMs = 15_000 } = {}) {
++  const controller = new AbortController();
++  const timer = setTimeout(() => controller.abort(), timeoutMs);
++  try {
++    const opts = { method, signal: controller.signal, headers: {} };
++    if (body !== undefined) {
++      opts.headers["Content-Type"] = "application/json";
++      opts.body = JSON.stringify(body);
++    }
++    const upstream = await fetch(targetUrl, opts);
++    const text = await upstream.text();
++    let payload;
++    try {
++      payload = text ? JSON.parse(text) : {};
++    } catch {
++      payload = { raw: text };
++    }
++    return res.status(upstream.status).json(payload);
++  } catch (err) {
++    return res.status(200).json({
++      ok: false,
++      available: false,
++      reason: err?.name === "AbortError" ? "sidecar daemon timed out" : String(err?.message || err),
++    });
++  } finally {
++    clearTimeout(timer);
++  }
++}
++
++export function registerSidecarRoutes(app, { getSparks } = {}) {
++  const baseFor = (req) => {
++    const id = req.params.id;
++    const sparks = typeof getSparks === "function" ? getSparks() : [];
++    const spark = Array.isArray(sparks) ? sparks.find((s) => s.id === id) : null;
++    if (spark && spark.sidecarCtlUrl) return String(spark.sidecarCtlUrl).replace(/\/+$/, "");
++    if (spark && spark.isLocal === false) return null;
++    return DEFAULT_CTL_URL;
++  };
++
++  app.get("/api/sparks/:id/sidecars/status", (req, res) => {
++    const base = baseFor(req);
++    if (!base) return res.json({ ok: false, available: false, reason: "sidecar daemon local only" });
++    return forwardJson(res, `${base}/v1/sidecars/status`, { timeoutMs: 6_000 });
++  });
++
++  app.get("/api/sparks/:id/sidecars/library", (req, res) => {
++    const base = baseFor(req);
++    if (!base) return res.json({ library: [] });
++    return forwardJson(res, `${base}/v1/sidecars/library`, { timeoutMs: 6_000 });
++  });
++
++  app.get("/api/sparks/:id/sidecars/jobs/:jobId", (req, res) => {
++    const base = baseFor(req);
++    if (!base) return res.status(404).json({ error: "sidecar daemon unavailable" });
++    const jid = encodeURIComponent(req.params.jobId);
++    return forwardJson(res, `${base}/v1/sidecars/jobs/${jid}`, { timeoutMs: 6_000 });
++  });
++
++  app.post("/api/sparks/:id/sidecars/slots/:slot/alpha", (req, res) => {
++    const base = baseFor(req);
++    if (!base) return res.status(400).json({ error: "sidecar daemon local only" });
++    const slot = Number.parseInt(req.params.slot, 10);
++    if (!Number.isInteger(slot) || slot < 0 || slot > 3) {
++      return res.status(400).json({ error: "slot must be 0..3" });
++    }
++    return forwardJson(res, `${base}/v1/sidecars/slots/${slot}/alpha`, {
++      method: "POST",
++      body: { alpha: Number(req.body?.alpha ?? 0) },
++      timeoutMs: 15_000,
++    });
++  });
++
++  app.post("/api/sparks/:id/sidecars/slots/:slot/load", (req, res) => {
++    const base = baseFor(req);
++    if (!base) return res.status(400).json({ error: "sidecar daemon local only" });
++    const slot = Number.parseInt(req.params.slot, 10);
++    if (!Number.isInteger(slot) || slot < 0 || slot > 3) {
++      return res.status(400).json({ error: "slot must be 0..3" });
++    }
++    return forwardJson(res, `${base}/v1/sidecars/slots/${slot}/load`, {
++      method: "POST",
++      body: req.body || {},
++      timeoutMs: 30_000,
++    });
++  });
++
++  app.post("/api/sparks/:id/sidecars/slots/:slot/clear", (req, res) => {
++    const base = baseFor(req);
++    if (!base) return res.status(400).json({ error: "sidecar daemon local only" });
++    const slot = Number.parseInt(req.params.slot, 10);
++    if (!Number.isInteger(slot) || slot < 0 || slot > 3) {
++      return res.status(400).json({ error: "slot must be 0..3" });
++    }
++    return forwardJson(res, `${base}/v1/sidecars/slots/${slot}/clear`, {
++      method: "POST",
++      body: {},
++      timeoutMs: 15_000,
++    });
++  });
++
++  app.post("/api/sparks/:id/sidecars/selfwrite", (req, res) => {
++    const base = baseFor(req);
++    if (!base) return res.status(400).json({ error: "sidecar daemon local only" });
++    return forwardJson(res, `${base}/v1/sidecars/selfwrite`, {
++      method: "POST",
++      body: req.body || {},
++      timeoutMs: 15_000,
++    });
++  });
++}
+diff --git a/src/components/SparkPage/SidecarSurgeonPanel.tsx b/src/components/SparkPage/SidecarSurgeonPanel.tsx
+new file mode 100644
+index 0000000..9b6c96f
+--- /dev/null
++++ b/src/components/SparkPage/SidecarSurgeonPanel.tsx
+@@ -0,0 +1,474 @@
++import { useEffect, useState } from "react";
++import { apiFetch } from "../../api/client";
++import { Panel } from "../ui/Panel";
++import { ActivityIcon } from "../ui/icons";
++
++const POLL_MS = 4_000;
++
++interface BankSlot {
++  slot: number;
++  enabled: boolean;
++  name: string;
++  alpha: number;
++  rank: number;
++  dir: string;
++  generation: number;
++  max_orth_cos: number | null;
++  max_rel_frob: number | null;
++  target_count: number;
++  active_target_count?: number;
++  gate_mode?: string;
++  steady_fire_rate?: number | null;
++  target_fire_rate?: number | null;
++  dtype: string;
++}
++
++interface SidecarJob {
++  job_id: string;
++  status: string;
++  phase: string;
++  slot: number;
++  name: string;
++  mode: string;
++  rank: number;
++  error?: string | null;
++  result?: {
++    selected_alpha?: number;
++    rolled_back?: boolean;
++    commit?: boolean;
++    held_out_gain?: number;
++  } | null;
++}
++
++interface SidecarStatus {
++  ok: boolean;
++  available?: boolean;
++  reason?: string;
++  arch?: string;
++  world?: number;
++  llm_reachable?: boolean;
++  model?: string;
++  bank?: {
++    schema_version: string;
++    slots: BankSlot[];
++  };
++  jobs?: SidecarJob[];
++}
++
++interface LibraryItem {
++  name: string;
++  path: string;
++  arch: string;
++  dtype: string;
++  max_rank: number;
++  target_count: number;
++  active_target_count?: number;
++  gate_mode?: string;
++  steady_fire_rate?: number | null;
++  target_fire_rate?: number | null;
++  max_orth_cos: number | null;
++  max_rel_frob: number | null;
++}
++
++function fmtSci(v: number | null | undefined): string {
++  if (v == null || !Number.isFinite(v)) return "—";
++  return v === 0 ? "0" : v.toExponential(1);
++}
++
++function fmtNum(v: number | null | undefined, digits = 3): string {
++  if (v == null || !Number.isFinite(v)) return "—";
++  return v.toFixed(digits);
++}
++
++export function SidecarSurgeonPanel({
++  sparkId,
++  className = "",
++}: {
++  sparkId: string;
++  className?: string;
++}) {
++  const [status, setStatus] = useState<SidecarStatus | null>(null);
++  const [library, setLibrary] = useState<LibraryItem[]>([]);
++  const [draftAlphas, setDraftAlphas] = useState<Record<number, number>>({});
++  const [selectedLib, setSelectedLib] = useState<Record<number, string>>({});
++  const [busySlot, setBusySlot] = useState<number | null>(null);
++  const [errorMsg, setErrorMsg] = useState<string | null>(null);
++
++  const [swOpen, setSwOpen] = useState(false);
++  const [swSlot, setSwSlot] = useState(1);
++  const [swName, setSwName] = useState("live_repair");
++  const [swPrompt, setSwPrompt] = useState("");
++  const [swPos, setSwPos] = useState("");
++  const [swNeg, setSwNeg] = useState("");
++  const [swBusy, setSwBusy] = useState(false);
++
++  const base = `/api/sparks/${encodeURIComponent(sparkId)}/sidecars`;
++
++  const refresh = () => {
++    apiFetch<SidecarStatus>(`${base}/status`)
++      .then((res) => {
++        setStatus(res);
++        if (res.ok && res.bank) {
++          setDraftAlphas((prev) => {
++            const next = { ...prev };
++            for (const s of res.bank!.slots) {
++              if (next[s.slot] === undefined) next[s.slot] = s.alpha;
++            }
++            return next;
++          });
++        }
++      })
++      .catch(() => setStatus(null));
++
++    apiFetch<{ library?: LibraryItem[] }>(`${base}/library`)
++      .then((res) => setLibrary(Array.isArray(res.library) ? res.library : []))
++      .catch(() => setLibrary([]));
++  };
++
++  useEffect(() => {
++    refresh();
++    const t = setInterval(refresh, POLL_MS);
++    return () => clearInterval(t);
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [sparkId]);
++
++  if (!status || status.ok === false || !status.bank) {
++    return null;
++  }
++
++  const applyAlpha = async (slot: number, alpha: number) => {
++    setBusySlot(slot);
++    setErrorMsg(null);
++    try {
++      await apiFetch(`${base}/slots/${slot}/alpha`, {
++        method: "POST",
++        body: JSON.stringify({ alpha }),
++      });
++      setDraftAlphas((prev) => ({ ...prev, [slot]: alpha }));
++      refresh();
++    } catch (err) {
++      setErrorMsg(String((err as Error)?.message || err));
++    } finally {
++      setBusySlot(null);
++    }
++  };
++
++  const loadSlot = async (slot: number) => {
++    const source = selectedLib[slot] || library[0]?.path;
++    if (!source) return;
++    const item = library.find((l) => l.path === source);
++    setBusySlot(slot);
++    setErrorMsg(null);
++    try {
++      await apiFetch(`${base}/slots/${slot}/load`, {
++        method: "POST",
++        body: JSON.stringify({ source, name: item?.name || "", alpha: 0.0 }),
++      });
++      setDraftAlphas((prev) => ({ ...prev, [slot]: 0.0 }));
++      refresh();
++    } catch (err) {
++      setErrorMsg(String((err as Error)?.message || err));
++    } finally {
++      setBusySlot(null);
++    }
++  };
++
++  const clearSlot = async (slot: number) => {
++    setBusySlot(slot);
++    setErrorMsg(null);
++    try {
++      await apiFetch(`${base}/slots/${slot}/clear`, { method: "POST", body: "{}" });
++      setDraftAlphas((prev) => ({ ...prev, [slot]: 0.0 }));
++      refresh();
++    } catch (err) {
++      setErrorMsg(String((err as Error)?.message || err));
++    } finally {
++      setBusySlot(null);
++    }
++  };
++
++  const launchSelfwrite = async () => {
++    if (!swPrompt.trim() || !swPos.trim() || !swNeg.trim()) {
++      setErrorMsg("Enter prompt, preferred response, and rejected response.");
++      return;
++    }
++    setSwBusy(true);
++    setErrorMsg(null);
++    try {
++      await apiFetch(`${base}/selfwrite`, {
++        method: "POST",
++        body: JSON.stringify({
++          slot: swSlot,
++          name: swName.trim() || `sw_slot_${swSlot}`,
++          mode: "repair",
++          rank: 2,
++          pairs: [
++            {
++              prompt: swPrompt.trim(),
++              pos_response: swPos.trim(),
++              neg_response: swNeg.trim(),
++            },
++          ],
++          held_out: [],
++          alphas: [0.25, 0.5, 1.0],
++        }),
++      });
++      setSwOpen(false);
++      refresh();
++    } catch (err) {
++      setErrorMsg(String((err as Error)?.message || err));
++    } finally {
++      setSwBusy(false);
++    }
++  };
++
++  const jobs = (status.jobs || []).slice().reverse().slice(0, 3);
++
++  return (
++    <Panel
++      title="Sidecar Surgeon (4-Slot Bank)"
++      icon={<ActivityIcon />}
++      className={className}
++      hint="Zero-reload FP32 additive low-rank side-branches with Pareto alpha gating and instant rollback"
++      actions={
++        <div className="flex items-center gap-2 text-[11px] text-muted">
++          <span className="font-tabular">
++            {status.arch || "—"} · TP={status.world ?? 1}
++          </span>
++          <span
++            className={`px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wide ${
++              status.llm_reachable ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-400"
++            }`}
++          >
++            {status.llm_reachable ? "live" : "offline"}
++          </span>
++          <button
++            type="button"
++            onClick={() => setSwOpen((v) => !v)}
++            className="px-2 py-0.5 rounded border border-border text-[11px] text-text hover:bg-surface-2"
++          >
++            {swOpen ? "Close" : "SELFWRITE"}
++          </button>
++        </div>
++      }
++    >
++      <div className="space-y-3">
++        {errorMsg && (
++          <div className="rounded border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-300">
++            {errorMsg}
++          </div>
++        )}
++
++        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
++          {status.bank.slots.map((s) => {
++            const draft = draftAlphas[s.slot] ?? s.alpha;
++            const active = s.enabled && s.alpha !== 0;
++            const isBusy = busySlot === s.slot;
++            return (
++              <div
++                key={s.slot}
++                className="rounded border border-border bg-surface-2/40 p-2.5 space-y-2"
++              >
++                <div className="flex items-center justify-between gap-2">
++                  <div className="min-w-0">
++                    <div className="flex items-center gap-1.5">
++                      <span className="font-tabular text-[11px] text-muted">S{s.slot}</span>
++                      <span className="truncate text-xs font-medium text-text">
++                        {s.name || (s.dir ? s.dir : "empty")}
++                      </span>
++                      {s.dir && (
++                        <span
++                          className={`shrink-0 rounded px-1 py-0 text-[9px] uppercase tracking-wide ${
++                            s.gate_mode === "ramp_hinge"
++                              ? "bg-violet-500/15 text-violet-300"
++                              : "bg-zinc-500/15 text-muted"
++                          }`}
++                        >
++                          {s.gate_mode === "ramp_hinge" ? "ramp-hinge" : "linear"}
++                        </span>
++                      )}
++                    </div>
++                    <div className="font-tabular text-[10px] text-muted">
++                      r={s.rank} · {s.active_target_count ?? s.target_count}/{s.target_count} targets · orth={fmtSci(s.max_orth_cos)} · frob={fmtNum(s.max_rel_frob)}
++                    </div>
++                    {s.gate_mode === "ramp_hinge" && (s.steady_fire_rate != null || s.target_fire_rate != null) && (
++                      <div className="font-tabular text-[10px] text-violet-300/90">
++                        steady fire={s.steady_fire_rate != null ? `${(s.steady_fire_rate * 100).toFixed(1)}%` : "—"} · target fire={s.target_fire_rate != null ? `${(s.target_fire_rate * 100).toFixed(1)}%` : "—"}
++                      </div>
++                    )}
++                  </div>
++                  <span
++                    className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide ${
++                      active
++                        ? "bg-emerald-500/15 text-emerald-400"
++                        : s.dir
++                        ? "bg-sky-500/15 text-sky-300"
++                        : "bg-zinc-500/15 text-muted"
++                    }`}
++                  >
++                    {active ? `α=${s.alpha.toFixed(2)}` : s.dir ? "armed" : "idle"}
++                  </span>
++                </div>
++
++                <div className="flex items-center gap-2">
++                  <input
++                    type="range"
++                    min={0}
++                    max={1.5}
++                    step={0.05}
++                    value={draft}
++                    disabled={!s.dir || isBusy}
++                    onChange={(e) =>
++                      setDraftAlphas((prev) => ({ ...prev, [s.slot]: Number(e.target.value) }))
++                    }
++                    className="flex-1 accent-emerald-400"
++                  />
++                  <span className="font-tabular w-10 text-right text-xs text-text">
++                    {draft.toFixed(2)}
++                  </span>
++                  <button
++                    type="button"
++                    disabled={!s.dir || isBusy}
++                    onClick={() => applyAlpha(s.slot, draft)}
++                    className="px-2 py-0.5 rounded border border-border text-[11px] text-text hover:bg-surface-2 disabled:opacity-40"
++                  >
++                    Apply
++                  </button>
++                  <button
++                    type="button"
++                    disabled={!s.dir || isBusy}
++                    onClick={() => applyAlpha(s.slot, 0.0)}
++                    className="px-2 py-0.5 rounded border border-border text-[11px] text-amber-300 hover:bg-surface-2 disabled:opacity-40"
++                    title="Atomic rollback to alpha=0.0"
++                  >
++                    0
++                  </button>
++                </div>
++
++                <div className="flex items-center gap-1.5">
++                  <select
++                    value={selectedLib[s.slot] || library[0]?.path || ""}
++                    onChange={(e) =>
++                      setSelectedLib((prev) => ({ ...prev, [s.slot]: e.target.value }))
++                    }
++                    disabled={library.length === 0 || isBusy}
++                    className="flex-1 min-w-0 rounded border border-border bg-surface px-1.5 py-0.5 text-[11px] text-text"
++                  >
++                    {library.length === 0 ? (
++                      <option value="">No saved sidecars</option>
++                    ) : (
++                      library.map((item) => (
++                        <option key={item.path} value={item.path}>
++                          {item.name} (r={item.max_rank}, {item.target_count})
++                        </option>
++                      ))
++                    )}
++                  </select>
++                  <button
++                    type="button"
++                    disabled={library.length === 0 || isBusy}
++                    onClick={() => loadSlot(s.slot)}
++                    className="px-2 py-0.5 rounded border border-border text-[11px] text-text hover:bg-surface-2 disabled:opacity-40"
++                  >
++                    Load
++                  </button>
++                  <button
++                    type="button"
++                    disabled={!s.dir || isBusy}
++                    onClick={() => clearSlot(s.slot)}
++                    className="px-2 py-0.5 rounded border border-border text-[11px] text-muted hover:text-red-300 disabled:opacity-40"
++                  >
++                    Clear
++                  </button>
++                </div>
++              </div>
++            );
++          })}
++        </div>
++
++        {swOpen && (
++          <div className="rounded border border-border bg-surface-2/40 p-2.5 space-y-2">
++            <div className="text-[11px] font-medium uppercase tracking-wide text-muted">
++              Launch Closed-Loop SELFWRITE Job
++            </div>
++            <div className="grid grid-cols-2 gap-2">
++              <label className="text-[11px] text-muted">
++                Slot
++                <select
++                  value={swSlot}
++                  onChange={(e) => setSwSlot(Number(e.target.value))}
++                  className="mt-0.5 w-full rounded border border-border bg-surface px-2 py-1 text-xs text-text"
++                >
++                  {[0, 1, 2, 3].map((k) => (
++                    <option key={k} value={k}>
++                      Slot {k}
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <label className="text-[11px] text-muted">
++                Adapter Name
++                <input
++                  value={swName}
++                  onChange={(e) => setSwName(e.target.value)}
++                  className="mt-0.5 w-full rounded border border-border bg-surface px-2 py-1 text-xs text-text"
++                />
++              </label>
++            </div>
++            <input
++              placeholder="Prompt"
++              value={swPrompt}
++              onChange={(e) => setSwPrompt(e.target.value)}
++              className="w-full rounded border border-border bg-surface px-2 py-1 text-xs text-text"
++            />
++            <textarea
++              rows={2}
++              placeholder="Preferred response (pos)"
++              value={swPos}
++              onChange={(e) => setSwPos(e.target.value)}
++              className="w-full rounded border border-border bg-surface px-2 py-1 text-xs text-text"
++            />
++            <textarea
++              rows={2}
++              placeholder="Rejected response (neg)"
++              value={swNeg}
++              onChange={(e) => setSwNeg(e.target.value)}
++              className="w-full rounded border border-border bg-surface px-2 py-1 text-xs text-text"
++            />
++            <div className="flex justify-end">
++              <button
++                type="button"
++                disabled={swBusy}
++                onClick={launchSelfwrite}
++                className="px-3 py-1 rounded border border-emerald-500/40 bg-emerald-500/15 text-xs text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-40"
++              >
++                {swBusy ? "Submitting..." : "Synthesize & Gate"}
++              </button>
++            </div>
++          </div>
++        )}
++
++        {jobs.length > 0 && (
++          <div className="space-y-1 border-t border-border/60 pt-2">
++            <div className="text-[10px] uppercase tracking-wide text-muted">Recent SELFWRITE Jobs</div>
++            {jobs.map((j) => (
++              <div
++                key={j.job_id}
++                className="flex items-center justify-between gap-2 text-[11px] font-tabular text-muted"
++              >
++                <span className="truncate text-text">
++                  {j.job_id} · S{j.slot} {j.name}
++                </span>
++                <span>
++                  {j.status} / {j.phase}
++                  {j.result?.selected_alpha != null ? ` · α=${j.result.selected_alpha}` : ""}
++                  {j.result?.rolled_back ? " · rollback" : ""}
++                </span>
++              </div>
++            ))}
++          </div>
++        )}
++      </div>
++    </Panel>
++  );
++}
+diff --git a/src/components/SparkPage/SparkPage.tsx b/src/components/SparkPage/SparkPage.tsx
+index 714d286..9dc6f5e 100644
+--- a/src/components/SparkPage/SparkPage.tsx
++++ b/src/components/SparkPage/SparkPage.tsx
+@@ -14,6 +14,8 @@ import { NetworkPanel } from "./NetworkPanel";
+ import { TailscalePanel } from "./TailscalePanel";
+ import { AtticPanel } from "./AtticPanel";
+ import { LlmPanel } from "./LlmPanel";
++import { LlmActivityPanel } from "./LlmActivityPanel";
++import { SidecarSurgeonPanel } from "./SidecarSurgeonPanel";
+ import { ComfyPanel } from "./ComfyPanel";
+ import { RuntimesPanel } from "../ui/RuntimeChips";
+ import { LlmModelsPanel } from "./LlmModelsPanel";
+@@ -343,6 +345,19 @@ export function SparkPage({
+                   {renderLlmPanel(port, j + 1)}
+                 </Item>
+               ))}
++            {/* vLLM request-activity feed — local sparks only (reads the
++                container log on the host); the panel hides itself when the
++                tailer reports unavailable. */}
++            {view === "all" && showSvc && llmOn && spark.isLocal && (
++              <Item order={20}>
++                <LlmActivityPanel sparkId={spark.id} />
++              </Item>
++            )}
++            {view === "all" && showSvc && llmOn && spark.isLocal && (
++              <Item order={25}>
++                <SidecarSurgeonPanel sparkId={spark.id} />
++              </Item>
++            )}
+             {view === "all" && showSvc && addPort && <Item order={30}>{addPort}</Item>}
+             <Item order={7}>
+               <StoragePanel

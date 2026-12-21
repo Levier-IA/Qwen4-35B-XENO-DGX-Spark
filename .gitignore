@@ -1,0 +1,41 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+*.egg-info/
+
+# Native build artifacts
+*.so
+*.so.*
+*.o
+*.a
+*.dylib
+.zig-cache/
+zig-out/
+TensorFold/Dockerfile.fast
+
+# Weights, containers, and local banks (never commit)
+*.safetensors
+*.xnt
+*.npz
+*.npy
+*.pt
+*.pth
+*.bin
+*.gguf
+models/
+artifacts/
+banks/
+library/
+
+# Local runtime state & secrets
+.state/
+.env
+*.key
+*.pem
+id_*
+*.log

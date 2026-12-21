@@ -1,0 +1,1895 @@
+diff --git a/Dockerfile.sidecar b/Dockerfile.sidecar
+new file mode 100644
+index 00000000..9150b906
+--- /dev/null
++++ b/Dockerfile.sidecar
+@@ -0,0 +1,11 @@
++FROM tensorfold-dsv41:dsv41-mul1-tp2-6c697ee0396f
++COPY . /tensorfold-sidecar
++RUN cd /tensorfold-sidecar && \
++    /opt/zig/zig test zig/src/families/deepseek_v41/sidecar_manifest.zig && \
++    /opt/zig/zig build dsv41-serve \
++      -Dnvcc=/usr/local/cuda/bin/nvcc \
++      -Ddsv41-nvcc=/usr/local/cuda/bin/nvcc \
++      -Dtp-fatbin=/opt/tensorfold/share/tp_mailbox.fatbin \
++      -Dsm=121 -Doptimize=ReleaseFast --prefix /opt/tensorfold -j4 && \
++    ls -la /opt/tensorfold/bin /opt/tensorfold/lib && \
++    rm -rf /tensorfold-sidecar /root/.cache/zig
+diff --git a/Dockerfile.sidecar.dockerignore b/Dockerfile.sidecar.dockerignore
+new file mode 100644
+index 00000000..7d9c6cae
+--- /dev/null
++++ b/Dockerfile.sidecar.dockerignore
+@@ -0,0 +1,3 @@
++.git
++**/.zig-cache
++**/zig-out
+diff --git a/zig/kernels/cuda/deepseek_v41/glue.cu b/zig/kernels/cuda/deepseek_v41/glue.cu
+index 434ac36f..338652cd 100644
+--- a/zig/kernels/cuda/deepseek_v41/glue.cu
++++ b/zig/kernels/cuda/deepseek_v41/glue.cu
+@@ -1090,4 +1090,6 @@ dsv41_image_merge(const unsigned short* __restrict__ pi, const unsigned short* _
+     for (int j = threadIdx.x; j < n4; j += blockDim.x) d4[j] = s4[j];
+ }
+ 
++#include "glue_sidecar.cuh"
++
+ }  // namespace dsv41_glue
+diff --git a/zig/kernels/cuda/deepseek_v41/glue_sidecar.cuh b/zig/kernels/cuda/deepseek_v41/glue_sidecar.cuh
+new file mode 100644
+index 00000000..4644cc4f
+--- /dev/null
++++ b/zig/kernels/cuda/deepseek_v41/glue_sidecar.cuh
+@@ -0,0 +1,145 @@
++// Universal Lossless Low-Rank Sidecar epilogue kernels for DeepSeek-V4.1 (TP=2 CUDA-graph-safe).
++// Hot-swappable alpha lives in a fixed 4-byte device scalar `d_alpha` so row/verify CUDA graphs
++// never recapture when alpha changes. Early-exits identically when `*d_alpha == 0.0f`.
++
++__device__ __forceinline__ bool dsv41_any_active_alpha(const float* d_alpha, int rank) {
++    for (int i = 0; i < rank; ++i) {
++        if (d_alpha[i] != 0.0f) return true;
++    }
++    return false;
++}
++
++extern "C" __global__ void __launch_bounds__(256)
++dsv41_sidecar_proj_v(
++    const void* __restrict__ x,
++    int x_dtype,               // 0: F16, 1: BF16, 2: F32
++    long long x_stride,
++    long long x_col_offset,
++    const void* __restrict__ v_t,
++    const void* __restrict__ g_t,
++    int w_dtype,               // 0: F32, 1: BF16
++    float* __restrict__ z,
++    const float* __restrict__ d_alpha,
++    const float* __restrict__ d_gate_params,  // [2 * max_rank]: {flag_k, tau_k}
++    int d_in,
++    int rank,
++    int max_rank
++) {
++    if (!dsv41_any_active_alpha(d_alpha, rank)) return;
++
++    const int row = blockIdx.x;
++    const int k = blockIdx.y;
++    if (k >= rank) return;
++
++    const float alpha = d_alpha[k];
++    if (alpha == 0.0f) {
++        if (threadIdx.x == 0) {
++            z[(long long)row * max_rank + k] = 0.0f;
++        }
++        return;
++    }
++
++    const bool gated = (d_gate_params != nullptr) && (d_gate_params[2 * k] > 0.0f);
++    const float tau_k = gated ? d_gate_params[2 * k + 1] : 0.0f;
++
++    const long long x_base = (long long)row * x_stride + x_col_offset;
++    const long long v_base = (long long)k * d_in;
++
++    float acc_v = 0.0f;
++    float acc_g = 0.0f;
++    for (int j = threadIdx.x; j < d_in; j += 256) {
++        float xv;
++        if (x_dtype == 0) {
++            xv = __half2float(static_cast<const half*>(x)[x_base + j]);
++        } else if (x_dtype == 1) {
++            xv = bf(static_cast<const uint16_t*>(x)[x_base + j]);
++        } else {
++            xv = static_cast<const float*>(x)[x_base + j];
++        }
++        float wv = (w_dtype == 0)
++            ? static_cast<const float*>(v_t)[v_base + j]
++            : bf(static_cast<const uint16_t*>(v_t)[v_base + j]);
++        acc_v += xv * wv;
++        if (gated) {
++            float gv = (w_dtype == 0)
++                ? static_cast<const float*>(g_t)[v_base + j]
++                : bf(static_cast<const uint16_t*>(g_t)[v_base + j]);
++            acc_g += xv * gv;
++        }
++    }
++
++    #pragma unroll
++    for (int offset = 16; offset > 0; offset >>= 1) {
++        acc_v += __shfl_down_sync(0xffffffffu, acc_v, offset);
++        if (gated) acc_g += __shfl_down_sync(0xffffffffu, acc_g, offset);
++    }
++
++    __shared__ float smem_v[8];
++    __shared__ float smem_g[8];
++    const int lane = threadIdx.x & 31;
++    const int wid = threadIdx.x >> 5;
++    if (lane == 0) {
++        smem_v[wid] = acc_v;
++        if (gated) smem_g[wid] = acc_g;
++    }
++    __syncthreads();
++
++    if (wid == 0) {
++        float val_v = (lane < 8) ? smem_v[lane] : 0.0f;
++        float val_g = gated ? ((lane < 8) ? smem_g[lane] : 0.0f) : 0.0f;
++        #pragma unroll
++        for (int offset = 16; offset > 0; offset >>= 1) {
++            val_v += __shfl_down_sync(0xffffffffu, val_v, offset);
++            if (gated) val_g += __shfl_down_sync(0xffffffffu, val_g, offset);
++        }
++        if (lane == 0) {
++            float scale = alpha;
++            if (gated) {
++                scale *= fminf(fmaxf(val_g - tau_k, 0.0f), 1.0f);
++            }
++            z[(long long)row * max_rank + k] = scale * val_v;
++        }
++    }
++}
++
++extern "C" __global__ void __launch_bounds__(256)
++dsv41_sidecar_add_u(
++    void* __restrict__ y,
++    int y_dtype,               // 1: BF16, 2: F32
++    long long y_stride,
++    const float* __restrict__ z,
++    const void* __restrict__ u_t,
++    int w_dtype,               // 0: F32, 1: BF16
++    const float* __restrict__ d_alpha,
++    int d_out,
++    int rank,
++    int max_rank
++) {
++    if (!dsv41_any_active_alpha(d_alpha, rank)) return;
++
++    const int row = blockIdx.x;
++    const int col = blockIdx.y * 256 + threadIdx.x;
++    __shared__ float sz[32];
++    if (threadIdx.x < rank) {
++        sz[threadIdx.x] = z[(long long)row * max_rank + threadIdx.x];
++    }
++    __syncthreads();
++
++    if (col >= d_out) return;
++    float acc = 0.0f;
++    for (int k = 0; k < rank; ++k) {
++        float uv = (w_dtype == 0)
++            ? static_cast<const float*>(u_t)[(long long)k * d_out + col]
++            : bf(static_cast<const uint16_t*>(u_t)[(long long)k * d_out + col]);
++        acc += sz[k] * uv;
++    }
++    if (acc != 0.0f) {
++        const long long idx = (long long)row * y_stride + col;
++        if (y_dtype == 1) {
++            uint16_t* y16 = static_cast<uint16_t*>(y);
++            y16[idx] = to_bf(bf(y16[idx]) + acc);
++        } else {
++            static_cast<float*>(y)[idx] += acc;
++        }
++    }
++}
+diff --git a/zig/src/families/deepseek_v41/batch.zig b/zig/src/families/deepseek_v41/batch.zig
+index 33ab5987..94519b0b 100644
+--- a/zig/src/families/deepseek_v41/batch.zig
++++ b/zig/src/families/deepseek_v41/batch.zig
+@@ -288,6 +288,7 @@ pub const Batch = struct {
+             m.armed = false;
+         };
+         pt.mark(.bookkeep);
++        if (f.sidecar) |sc| sc.syncAlpha(&r.stream);
+         if (b.g) |*g| {
+             const fp = b.fingerprint();
+             pt.mark(.fingerprint);
+diff --git a/zig/src/families/deepseek_v41/block.zig b/zig/src/families/deepseek_v41/block.zig
+index 724ec17b..32937493 100644
+--- a/zig/src/families/deepseek_v41/block.zig
++++ b/zig/src/families/deepseek_v41/block.zig
+@@ -142,6 +142,8 @@ pub const Options = struct {
+     index_budget: i64 = 256 << 20,
+     /// a row-mode program (batch.zig, rowmode.zig): row blocks score the context bucket's keys; no streamed top-k
+     rows: bool = false,
++    /// TF_DSV41_SIDECAR_PATH: emit glue.sidecar epilogues after wo_b and shared_experts.w2 (zero extra comm)
++    sidecar: bool = false,
+ 
+     /// TF_DSV41_MHC_DEFER_AT(_ROWS): a program of `rows` rows issues its deferred launches at the next exchange.
+     pub fn holdsDeferred(o: Options, rows: i64) bool {
+diff --git a/zig/src/families/deepseek_v41/block_attn.zig b/zig/src/families/deepseek_v41/block_attn.zig
+index 23ac2f5b..15b9b5c0 100644
+--- a/zig/src/families/deepseek_v41/block_attn.zig
++++ b/zig/src/families/deepseek_v41/block_attn.zig
+@@ -397,7 +397,9 @@ pub fn attention(e: *Emitter, L: u32) !void {
+         } else {
+             try e.fusedRotOut("o", po[0..g], wob_suh);
+         }
+-        try e.fusedPreRotated("wo_b", &.{.{ .w = wob_w, .x = wob_xh, .y = try e.buf("L.part", .{}, .bf16, &.{ n, D }), .k = g * e.cfg.o_lora, .n = @intCast(D) }}, wob_xh);
++        const part = try e.buf("L.part", .{}, .bf16, &.{ n, D });
++        try e.fusedPreRotated("wo_b", &.{.{ .w = wob_w, .x = wob_xh, .y = part, .k = g * e.cfg.o_lora, .n = @intCast(D) }}, wob_xh);
++        if (e.o.sidecar and e.cfg.isBackbone(L)) try e.glue("sidecar", &.{ wob_xh, part, .{ .i = L }, .{ .i = 0 }, .{ .i = 1 }, .{ .i = wob_k }, .{ .i = 0 } });
+     } else {
+         const oa = try e.buf("L.oa", .{}, .bf16, &.{ n, wob_k });
+         var po: [8]Proj = undefined;
+@@ -410,6 +412,8 @@ pub fn attention(e: *Emitter, L: u32) !void {
+             .n = e.cfg.o_lora,
+         };
+         try e.fused("o", po[0..g]);
+-        try e.fused("wo_b", &.{.{ .w = wob_w, .x = oa, .y = try e.buf("L.part", .{}, .bf16, &.{ n, D }), .k = g * e.cfg.o_lora, .n = @intCast(D) }});
++        const part = try e.buf("L.part", .{}, .bf16, &.{ n, D });
++        try e.fused("wo_b", &.{.{ .w = wob_w, .x = oa, .y = part, .k = g * e.cfg.o_lora, .n = @intCast(D) }});
++        if (e.o.sidecar and e.cfg.isBackbone(L)) try e.glue("sidecar", &.{ oa, part, .{ .i = L }, .{ .i = 0 }, .{ .i = 0 }, .{ .i = wob_k }, .{ .i = 0 } });
+     }
+ }
+diff --git a/zig/src/families/deepseek_v41/block_moe.zig b/zig/src/families/deepseek_v41/block_moe.zig
+index aca6cb8f..06448dd5 100644
+--- a/zig/src/families/deepseek_v41/block_moe.zig
++++ b/zig/src/families/deepseek_v41/block_moe.zig
+@@ -306,6 +306,7 @@ pub fn moe(e: *E, L: u32) !void {
+             .{ .i = 2 }, .{ .i = 8 }, .{ .i = 1 },  .{ .i = dn[0] }, .{ .i = dn[1] }, pick,        svh_d,       y,
+             cw,          out,         .{ .i = Et }, ticket,
+         });
++        if (e.o.sidecar and backbone and e.cfg.shared_experts > 0) try e.glue("sidecar", &.{ xd, out, .{ .i = L }, .{ .i = 1 }, .{ .i = 1 }, .{ .i = slots * I }, .{ .i = ex.topk * I } });
+         return;
+     }
+     try e.ext("tf_dsv41_x3ld_v1.grouped", &.{
+@@ -344,6 +345,7 @@ pub fn moe(e: *E, L: u32) !void {
+         .{ .i = D },     .{ .i = 1 },
+         .{ .i = slots }, .{ .i = Et },
+     });
++    if (e.o.sidecar and backbone and e.cfg.shared_experts > 0) try e.glue("sidecar", &.{ xd, out, .{ .i = L }, .{ .i = 1 }, .{ .i = 1 }, .{ .i = slots * I }, .{ .i = ex.topk * I } });
+ }
+ 
+ /// Engram (layers 1 and 14), before the layer's first mHC site: wkv over the hashed rows, gated fusion into streams.
+diff --git a/zig/src/families/deepseek_v41/block_prefill_attn.zig b/zig/src/families/deepseek_v41/block_prefill_attn.zig
+index d6731fcc..187c292f 100644
+--- a/zig/src/families/deepseek_v41/block_prefill_attn.zig
++++ b/zig/src/families/deepseek_v41/block_prefill_attn.zig
+@@ -248,7 +248,11 @@ pub fn attention(s: *Seg, L: u32) !void {
+             zg.offset = g * ol * 2;
+             try s.matmul(try e.fmt("L{d}.attn.wo_a.{d}", .{ L, g }), .lanes, try e.view(o.t.role, .bf16, &.{ n, gk }, &.{ gk, 1 }, g * n * gk * 2), gk, ol, zg);
+         }
+-        return s.proj(try e.fmt("L{d}.attn.wo_b", .{L}), .lanes, try e.buf("L.z", .{}, .bf16, &.{ n, groups * ol }), groups * ol, D, try e.buf("L.part", .{}, .bf16, &.{ n, D }));
++        const z_full = try e.buf("L.z", .{}, .bf16, &.{ n, groups * ol });
++        const part_full = try e.buf("L.part", .{}, .bf16, &.{ n, D });
++        try s.proj(try e.fmt("L{d}.attn.wo_b", .{L}), .lanes, z_full, groups * ol, D, part_full);
++        if (e.o.sidecar and e.cfg.isBackbone(L)) try e.glue("sidecar", &.{ z_full, part_full, .{ .i = L }, .{ .i = 0 }, .{ .i = 0 }, .{ .i = groups * ol }, .{ .i = 0 } });
++        return;
+     }
+     // TF_DSV41_PF_OVERLAP: wo_a / wo_b a row piece at a time (row-independent), each partial sent behind the next
+     const part = try e.buf("L.part", .{}, .bf16, &.{ n, D });
+@@ -266,7 +270,12 @@ pub fn attention(s: *Seg, L: u32) !void {
+             zg.offset = g * ol * 2 + r[0] * groups * ol * 2;
+             try s.matmul(try e.fmt("L{d}.attn.wo_a.{d}", .{ L, g }), .lanes, try e.view(o.t.role, .bf16, &.{ m, gk }, &.{ gk, 1 }, (g * n + r[0]) * gk * 2), gk, ol, zg);
+         }
+-        try s.matmul(try e.fmt("L{d}.attn.wo_b", .{L}), .lanes, try rowsOf(e, zall, .bf16, r[0], m, groups * ol), groups * ol, D, .{ .role = part.t.role, .dt = .bf16, .stride = D, .offset = r[0] * D * 2 });
++        const zr = try rowsOf(e, zall, .bf16, r[0], m, groups * ol);
++        try s.matmul(try e.fmt("L{d}.attn.wo_b", .{L}), .lanes, zr, groups * ol, D, .{ .role = part.t.role, .dt = .bf16, .stride = D, .offset = r[0] * D * 2 });
++        if (e.o.sidecar and e.cfg.isBackbone(L)) {
++            const pr = try rowsOf(e, part, .bf16, r[0], m, D);
++            try e.glue("sidecar", &.{ zr, pr, .{ .i = L }, .{ .i = 0 }, .{ .i = 0 }, .{ .i = groups * ol }, .{ .i = 0 } });
++        }
+         e.n = n;
+         try s.sendPiece(part, gath, r[0], m, p, k);
+     }
+diff --git a/zig/src/families/deepseek_v41/block_prefill_moe.zig b/zig/src/families/deepseek_v41/block_prefill_moe.zig
+index 7efbff44..44d86bbf 100644
+--- a/zig/src/families/deepseek_v41/block_prefill_moe.zig
++++ b/zig/src/families/deepseek_v41/block_prefill_moe.zig
+@@ -183,6 +183,7 @@ pub fn moeRows(s: *Seg, L: u32, n: i64, x: Arg, comptime bias: []const u8, part:
+             try s.proj(try e.fmt("{s}.w3", .{sh}), .stored, xr, D, I, ur);
+             try e.glue("swiglu", &.{ gr, ur, ar, .{ .f = lim } });
+             try s.proj(try e.fmt("{s}.w2", .{sh}), .stored, ar, I, D, yr);
++            if (e.o.sidecar and e.cfg.isBackbone(L)) try e.glue("sidecar", &.{ ar, yr, .{ .i = L }, .{ .i = 1 }, .{ .i = 0 }, .{ .i = I }, .{ .i = 0 } });
+             if (routed) |rbuf| {
+                 try finishMoeOutput(e, try rowsOf(e, rbuf, .f32, r[0], m, D), y, w6, yr, try rowsOf(e, part, .bf16, r[0], m, D), m, D, topk);
+             } else {
+@@ -214,6 +215,7 @@ pub fn moeRows(s: *Seg, L: u32, n: i64, x: Arg, comptime bias: []const u8, part:
+         try s.proj(try e.fmt("{s}.w3", .{sh}), .stored, x, D, I, u);
+         try e.glue("swiglu", &.{ g, u, act, .{ .f = lim } });
+         try s.proj(try e.fmt("{s}.w2", .{sh}), .stored, act, I, D, sy);
++        if (e.o.sidecar and e.cfg.isBackbone(L)) try e.glue("sidecar", &.{ act, sy, .{ .i = L }, .{ .i = 1 }, .{ .i = 0 }, .{ .i = I }, .{ .i = 0 } });
+         try finishMoeOutput(e, routed, y, w6, sy, part, n, D, topk);
+     } else try e.glue("moe_sum", &.{ routed.?, part });
+ }
+diff --git a/zig/src/families/deepseek_v41/cuda_model.zig b/zig/src/families/deepseek_v41/cuda_model.zig
+index d1d7c534..978d7e49 100644
+--- a/zig/src/families/deepseek_v41/cuda_model.zig
++++ b/zig/src/families/deepseek_v41/cuda_model.zig
+@@ -343,7 +343,14 @@ pub const Model = struct {
+         }
+         // TF_DSV41_R1=1, or the eight separate R1 knobs (the knob reader's r1)
+         const r1 = try @import("serve_knobs.zig").r1(&@import("serve_knobs.zig").env);
+-        m.f = fwd.Forward.init(gpa, &m.cfg, &m.widths, .{ .world = world, .rank = m.tcfg.rank, .expert_topp = topp, .r1 = r1, .taps = o.drafts, .front_stage = o.front_stage, .engram_wkv_shard = engram_wkv_shard }, &m.runner, comm);
++        var sc_owned = try @import("sidecar.zig").Adapter.loadFromEnv(gpa, io, &m.driver, m.stream, &m.pack, &m.cfg, m.tcfg.rank, world);
++        errdefer if (sc_owned) |p| {
++            p.deinit();
++            gpa.destroy(p);
++        };
++        m.f = fwd.Forward.init(gpa, &m.cfg, &m.widths, .{ .world = world, .rank = m.tcfg.rank, .expert_topp = topp, .r1 = r1, .taps = o.drafts, .front_stage = o.front_stage, .engram_wkv_shard = engram_wkv_shard, .sidecar = (sc_owned != null) }, &m.runner, comm);
++        m.f.sidecar = sc_owned;
++        sc_owned = null;
+         try @import("engine_hooks.zig").open(&m.f); // the forward's later-layer hooks and prefill state
+         cuda_stage.configureForward(&m.f, backbone, o);
+         // the rope tables cover the limit + a prefill segment (the assets' rope.bin)
+diff --git a/zig/src/families/deepseek_v41/forward.zig b/zig/src/families/deepseek_v41/forward.zig
+index bfbd0bf8..2fda9d21 100644
+--- a/zig/src/families/deepseek_v41/forward.zig
++++ b/zig/src/families/deepseek_v41/forward.zig
+@@ -138,6 +138,8 @@ pub const Forward = struct {
+     progress: ?*@import("round_progress.zig").Progress = null,
+     grammar: ?Grammar = null, // structured output (grammar_gpu.zig): grammar masks applied to "w.logits" before a pick
+     calib_marks: std.ArrayList(u64) = .empty, // TF_DSV41_CALIB=measure: a follower's clock at each op_calib_mark
++    /// TF_DSV41_SIDECAR_PATH (sidecar.zig): lossless low-rank additive sidecar adapter (zero extra comm)
++    sidecar: ?*@import("sidecar.zig").Adapter = null,
+ 
+     pub fn init(gpa: std.mem.Allocator, cfg: *const Config, widths: *const block.Widths, opts: block.Options, runner: *run.Runner, comm: tp.collective.Collective) Forward {
+         var o = opts;
+@@ -193,6 +195,11 @@ pub const Forward = struct {
+         if (f.greedy_dev) |*b| b.free();
+         if (f.pick_done) |*e| e.deinit();
+         if (f.gated_end) |*e| e.deinit();
++        if (f.sidecar) |sc| {
++            sc.deinit();
++            f.gpa.destroy(sc);
++            f.sidecar = null;
++        }
+         f.programs.deinit(f.gpa);
+         f.ids_own.deinit(f.gpa);
+         f.arena.deinit();
+@@ -256,6 +263,7 @@ pub const Forward = struct {
+     pub fn prefill(f: *Forward, ids: []const u32) !void {
+         if (f.slot.pending != null) return error.BadWindow;
+         if (ids.len == 0) return;
++        if (f.sidecar) |sc| sc.syncAlpha(&f.runner.stream);
+         f.gated = false; // prompt segments read their rows on the old path
+         if (f.leads()) {
+             // [op, total, offset, ids...] frames (planlink takes up to 64M words a frame; a prompt is a few)
+@@ -337,6 +345,7 @@ pub const Forward = struct {
+         defer tf.stop();
+         f.runner.rows = @intCast(ids.len); // l2pf: wider windows skip the prefetch sites
+         try f.transaction.begin(f, @intCast(ids.len));
++        if (f.sidecar) |sc| sc.syncAlpha(&f.runner.stream);
+         if (row == null and try f.graphedWindow(ids)) {
+             try f.gatedEnd();
+             if (front_out) |fo| try fwd_stage.downloadGraphedFront(f, fo);
+diff --git a/zig/src/families/deepseek_v41/forward_follow.zig b/zig/src/families/deepseek_v41/forward_follow.zig
+index 14a5da87..080ec09d 100644
+--- a/zig/src/families/deepseek_v41/forward_follow.zig
++++ b/zig/src/families/deepseek_v41/forward_follow.zig
+@@ -51,6 +51,7 @@ pub fn replayMulti(f: *Forward, slots: []const u32, out: []ft.Replayed) !void {
+         for (slots, msg[2 .. 2 + slots.len]) |s, *y| y.* = s;
+         try f.link.?.send(msg[0 .. 2 + slots.len]);
+     }
++    if (f.sidecar) |sc| sc.syncAlpha(&f.runner.stream);
+     return (try hooks.prefill()).finishMulti(f, slots, out);
+ }
+ 
+@@ -71,6 +72,7 @@ pub fn prefillMulti(f: *Forward, segs: []const ft.MultiSeg) !void {
+     const prev_phase = f.hash_phase;
+     f.hash_phase = .prefill;
+     defer f.hash_phase = prev_phase;
++    if (f.sidecar) |sc| sc.syncAlpha(&f.runner.stream);
+     return (try hooks.prefill()).promptMulti(f, segs);
+ }
+ 
+diff --git a/zig/src/families/deepseek_v41/forward_glue.zig b/zig/src/families/deepseek_v41/forward_glue.zig
+index 7270934a..723b9ee4 100644
+--- a/zig/src/families/deepseek_v41/forward_glue.zig
++++ b/zig/src/families/deepseek_v41/forward_glue.zig
+@@ -71,6 +71,31 @@ pub fn glueFn(ctx: *anyopaque, r: *run.Runner, c: *const calls.Call) anyerror!vo
+     const s = r.stream.handle;
+     const k = r.kernels.others(r.stream);
+     if (try selectionGlue(k, r, c, step)) return;
++    if (std.mem.eql(u8, step, "sidecar")) {
++        const sc = f.sidecar orelse return;
++        const x_t = c.args[0].arg.t;
++        const y_t = c.args[1].arg.t;
++        const layer: usize = @intCast(c.args[2].arg.i);
++        const site: @import("sidecar.zig").Site = if (c.args[3].arg.i == 0) .attn_out else .shared_down;
++        const prerot = c.args[4].arg.i != 0;
++        const x_stride: usize = @intCast(c.args[5].arg.i);
++        const x_off: usize = @intCast(c.args[6].arg.i);
++        const rows: usize = @intCast(y_t.shape[0]);
++        const y_stride: usize = @intCast(y_t.stride[0]);
++        const x_dt: i32 = switch (x_t.dt) {
++            .f16 => 0,
++            .bf16 => 1,
++            .f32 => 2,
++            else => return error.BadGlue,
++        };
++        const y_dt: i32 = switch (y_t.dt) {
++            .bf16 => 1,
++            .f32 => 2,
++            else => return error.BadGlue,
++        };
++        try sc.apply(k, layer, site, prerot, try r.tensorAddr(x_t), x_dt, x_stride, x_off, try r.tensorAddr(y_t), y_dt, y_stride, rows);
++        return;
++    }
+     if (std.mem.eql(u8, step, "engram_wkv_gather")) {
+         const part = c.args[0].arg.t;
+         const recv = c.args[1].arg.t;
+diff --git a/zig/src/families/deepseek_v41/kernels_ops.zig b/zig/src/families/deepseek_v41/kernels_ops.zig
+index 73c3de5e..7bf0ca59 100644
+--- a/zig/src/families/deepseek_v41/kernels_ops.zig
++++ b/zig/src/families/deepseek_v41/kernels_ops.zig
+@@ -86,6 +86,9 @@ pub const Functions = struct {
+     vs_choose: ?cuda.Function = null,
+     /// glue.cu's short-context exact visible-prefix selection (0050: TF_DSV41_SHORT_IDX_SKIP); optional
+     iota_vis: ?cuda.Function = null,
++    /// glue_sidecar.cuh: lossless low-rank sidecar epilogue kernels (TP=2 CUDA-graph-safe); optional
++    sidecar_proj_v: ?cuda.Function = null,
++    sidecar_add_u: ?cuda.Function = null,
+     pfglue: [pfglue.syms.len]cuda.Function, // pfglue.syms order
+ 
+     /// `pf`: the four pfdense modules (K2 8, 10, 12, 16).
+@@ -182,6 +185,8 @@ pub const Functions = struct {
+         f.ds_stage_rows = m_glue.function(glue.ds_stage_rows_sym) catch null;
+         f.iota_vis = m_glue.function("dsv41_iota_vis") catch null;
+         f.vs_choose = m_glue.function(glue.vs_choose_sym) catch null;
++        f.sidecar_proj_v = m_glue.function("dsv41_sidecar_proj_v") catch null;
++        f.sidecar_add_u = m_glue.function("dsv41_sidecar_add_u") catch null;
+         inline for (pfglue.syms, 0..) |name, i| f.pfglue[i] = try m_pfglue.function(name);
+         return f;
+     }
+@@ -762,6 +767,43 @@ pub const Ops = struct {
+         try o.go(o.f.add_bf16, .{ @min((n + 255) / 256, 4096), 1, 1 }, 256, 0, null, &args);
+     }
+ 
++    /// Lossless low-rank sidecar projection: z[r, k] = alpha * sum_j x[r, off+j] * V_t[k, j].
++    pub fn sidecarProjV(o: Ops, x: u64, x_dt: i32, x_stride: usize, x_off: usize, v_t: u64, g_t: u64, w_dt: i32, z: u64, d_alpha: u64, d_gate_params: u64, d_in: usize, rank: usize, max_rank: usize, rows: usize) !void {
++        const fn_h = o.f.sidecar_proj_v orelse return error.MissingSidecarKernel;
++        var args: cuda.Args = .{};
++        args.add(x);
++        args.add(@as(c_int, x_dt));
++        args.add(@as(i64, @intCast(x_stride)));
++        args.add(@as(i64, @intCast(x_off)));
++        args.add(v_t);
++        args.add(g_t);
++        args.add(@as(c_int, w_dt));
++        args.add(z);
++        args.add(d_alpha);
++        args.add(d_gate_params);
++        args.add(@as(c_int, @intCast(d_in)));
++        args.add(@as(c_int, @intCast(rank)));
++        args.add(@as(c_int, @intCast(max_rank)));
++        try o.go(fn_h, .{ rows, rank, 1 }, 256, 0, null, &args);
++    }
++
++    /// Lossless low-rank sidecar accumulation: y[r, col] += sum_k z[r, k] * U_t[k, col].
++    pub fn sidecarAddU(o: Ops, y: u64, y_dt: i32, y_stride: usize, z: u64, u_t: u64, w_dt: i32, d_alpha: u64, d_out: usize, rank: usize, max_rank: usize, rows: usize) !void {
++        const fn_h = o.f.sidecar_add_u orelse return error.MissingSidecarKernel;
++        var args: cuda.Args = .{};
++        args.add(y);
++        args.add(@as(c_int, y_dt));
++        args.add(@as(i64, @intCast(y_stride)));
++        args.add(z);
++        args.add(u_t);
++        args.add(@as(c_int, w_dt));
++        args.add(d_alpha);
++        args.add(@as(c_int, @intCast(d_out)));
++        args.add(@as(c_int, @intCast(rank)));
++        args.add(@as(c_int, @intCast(max_rank)));
++        try o.go(fn_h, .{ rows, (d_out + 255) / 256, 1 }, 256, 0, null, &args);
++    }
++
+     /// kvsplit dense: a split family's selected rows packed for the all-gather (`a` @bitCast from kv/split.zig).
+     pub fn kvDense(o: Ops, a: kvsplit.DenseArgs) !void {
+         if (a.row_bytes == 0 or a.row_bytes % 8 != 0 or a.k == 0 or a.world == 0 or a.psh > 30) return error.Shape;
+diff --git a/zig/src/families/deepseek_v41/sidecar.zig b/zig/src/families/deepseek_v41/sidecar.zig
+new file mode 100644
+index 00000000..7c123d41
+--- /dev/null
++++ b/zig/src/families/deepseek_v41/sidecar.zig
+@@ -0,0 +1,877 @@
++//! Universal Lossless Low-Rank Sidecar 4-slot GPU bank, TP=2 rank slicer, Hadamard-128 pre-rotator,
++//! alpha hot-swapper, TFCAP01 online pre-sidecar capture tap, and kernel launchers for DeepSeek-V4.1.
++//!
++//! Pre-allocates all backbone layers `0..cfg.layers-1` in FP32 with fixed `rank = total_bank_rank` (8)
++//! and fixed 32-byte `d_alpha` (`[8]f32`) so row/verify CUDA graphs never recapture on alpha sweeps,
++//! slot reloads, or new layer targets. Supports both `bank.json` (v2) and legacy `sidecar.json` (v1).
++
++const std = @import("std");
++const cuda = @import("cuda");
++const Config = @import("config.zig").Config;
++const Pack = @import("pack.zig").Pack;
++const partition = @import("partition.zig");
++const sm = @import("sidecar_manifest.zig");
++const Ops = @import("dsv41_kernels").ops.Ops;
++
++pub const max_layers: usize = sm.max_layers;
++pub const max_slots: usize = sm.max_slots;
++pub const slot_rank: usize = sm.max_slot_rank;
++pub const bank_rank: usize = sm.total_bank_rank; // 8
++pub const max_rank: usize = sm.max_rank;
++pub const max_chunk_rows: usize = 4096;
++pub const DType = sm.DType;
++pub const Site = sm.Site;
++
++pub const SiteWeights = struct {
++    u_t: cuda.DeviceBuffer, // [bank_rank, d_out] in F32
++    v_t: cuda.DeviceBuffer, // [bank_rank, d_in_local] in F32 (unrotated)
++    v_prerot_t: ?cuda.DeviceBuffer, // [bank_rank, d_in_local] in F32 (H_128(V / suh))
++    g_t: cuda.DeviceBuffer, // [bank_rank, d_in_local] in F32 (unrotated gate vectors)
++    g_prerot_t: ?cuda.DeviceBuffer, // [bank_rank, d_in_local] in F32 (H_128(G / suh))
++    gate_params: cuda.DeviceBuffer, // [bank_rank * 2]f32: {flag_k, tau_k}
++    suh_f16: ?[]u8 = null, // Host-cached local EXL3 .suh scale bytes (f16 [d_in_local])
++    dtype: DType,
++    d_out: usize,
++    d_in_full: usize,
++    d_in_local: usize,
++    local_lo: usize,
++    rank: usize,
++
++    fn deinit(self: *SiteWeights, gpa: std.mem.Allocator) void {
++        self.u_t.free();
++        self.v_t.free();
++        if (self.v_prerot_t) |*vp| vp.free();
++        self.g_t.free();
++        if (self.g_prerot_t) |*gp| gp.free();
++        self.gate_params.free();
++        if (self.suh_f16) |s| gpa.free(s);
++    }
++};
++
++const CaptureBuf = struct {
++    x_mean: []f32 = &.{},
++    y_mean: []f32 = &.{},
++    rows_pooled: u32 = 0,
++
++    fn deinit(self: *CaptureBuf, gpa: std.mem.Allocator) void {
++        if (self.x_mean.len != 0) gpa.free(self.x_mean);
++        if (self.y_mean.len != 0) gpa.free(self.y_mean);
++        self.x_mean = &.{};
++        self.y_mean = &.{};
++        self.rows_pooled = 0;
++    }
++};
++
++const CaptureState = struct {
++    ctl_path: []u8,
++    captures_dir: []u8,
++    last_ctl_mtime: ?std.Io.Timestamp = null,
++    armed: bool = false,
++    req_id: ?[]u8 = null,
++    tail_k: usize = 8,
++    entries: [max_layers][2]CaptureBuf = @splat(@splat(.{})),
++
++    fn deinit(self: *CaptureState, gpa: std.mem.Allocator) void {
++        gpa.free(self.ctl_path);
++        gpa.free(self.captures_dir);
++        if (self.req_id) |id| gpa.free(id);
++        for (&self.entries) |*layer_pair| {
++            for (layer_pair) |*e| e.deinit(gpa);
++        }
++    }
++
++    fn resetEntries(self: *CaptureState) void {
++        for (&self.entries) |*layer_pair| {
++            for (layer_pair) |*e| e.rows_pooled = 0;
++        }
++    }
++};
++
++fn f16ToF64(bits: u16) f64 {
++    const h: f16 = @bitCast(bits);
++    return @floatCast(h);
++}
++
++fn bf16ToF64(bits: u16) f64 {
++    const u: u32 = @as(u32, bits) << 16;
++    const f: f32 = @bitCast(u);
++    return @floatCast(f);
++}
++
++fn f64ToBf16(x: f64) u16 {
++    const f: f32 = @floatCast(x);
++    if (std.math.isNan(f)) return 0x7fc0;
++    const bits: u32 = @bitCast(f);
++    const lsb: u32 = (bits >> 16) & 1;
++    return @truncate((bits +% 0x7fff +% lsb) >> 16);
++}
++
++fn bf16BitsToF32(bits: u16) f32 {
++    const u: u32 = @as(u32, bits) << 16;
++    return @bitCast(u);
++}
++
++fn convertToF32Bytes(gpa: std.mem.Allocator, raw: []const u8, src_dtype: DType) ![]u8 {
++    return switch (src_dtype) {
++        .f32 => try gpa.dupe(u8, raw),
++        .bf16 => blk: {
++            const count = raw.len / 2;
++            const out = try gpa.alloc(u8, count * 4);
++            for (0..count) |i| {
++                const bits = std.mem.readInt(u16, raw[2 * i ..][0..2], .little);
++                std.mem.writeInt(u32, out[4 * i ..][0..4], @bitCast(bf16BitsToF32(bits)), .little);
++            }
++            break :blk out;
++        },
++    };
++}
++
++/// Pure-host normalized block-128 Fast Walsh-Hadamard transform in-place (H_128 / sqrt(128)).
++pub fn fwht128InPlace(x: []f64) void {
++    std.debug.assert(x.len % 128 == 0);
++    const inv_sqrt128: f64 = 1.0 / @sqrt(128.0);
++    var base: usize = 0;
++    while (base < x.len) : (base += 128) {
++        var blk = x[base .. base + 128];
++        var step: usize = 1;
++        while (step < 128) : (step <<= 1) {
++            var i: usize = 0;
++            while (i < 128) : (i += step * 2) {
++                var j: usize = 0;
++                while (j < step) : (j += 1) {
++                    const a = blk[i + j];
++                    const b = blk[i + j + step];
++                    blk[i + j] = a + b;
++                    blk[i + j + step] = a - b;
++                }
++            }
++        }
++        for (blk) |*v| v.* *= inv_sqrt128;
++    }
++}
++
++/// Slice `[rank, d_in]` row-major tensor bytes to `[rank, local_len]` starting at `local_lo`.
++fn sliceVBytes(gpa: std.mem.Allocator, full_bytes: []const u8, dtype: DType, rank: usize, d_in: usize, local_lo: usize, local_len: usize) ![]u8 {
++    const eb = dtype.elemBytes();
++    const out = try gpa.alloc(u8, rank * local_len * eb);
++    errdefer gpa.free(out);
++    for (0..rank) |r| {
++        const src_off = (r * d_in + local_lo) * eb;
++        const dst_off = r * local_len * eb;
++        @memcpy(out[dst_off .. dst_off + local_len * eb], full_bytes[src_off .. src_off + local_len * eb]);
++    }
++    return out;
++}
++
++/// Build pre-rotated `H_128(V_local / suh_local)` bytes in the same dtype (`f32` or `bf16`).
++fn buildPreRotatedV(gpa: std.mem.Allocator, v_local_bytes: []const u8, suh_f16_bytes: []const u8, dtype: DType, rank: usize, local_len: usize) ![]u8 {
++    if (local_len % 128 != 0) return error.SidecarPrerotAlignment;
++    const eb = dtype.elemBytes();
++    const out = try gpa.alloc(u8, rank * local_len * eb);
++    errdefer gpa.free(out);
++    const tmp = try gpa.alloc(f64, local_len);
++    defer gpa.free(tmp);
++
++    for (0..rank) |r| {
++        const row_off = r * local_len * eb;
++        for (0..local_len) |j| {
++            const suh_bits = std.mem.readInt(u16, suh_f16_bytes[2 * j ..][0..2], .little);
++            const s = f16ToF64(suh_bits);
++            if (!std.math.isFinite(s) or @abs(s) < 1e-12) return error.BadSidecarSuh;
++            const v: f64 = switch (dtype) {
++                .f32 => @floatCast(@as(f32, @bitCast(std.mem.readInt(u32, v_local_bytes[row_off + 4 * j ..][0..4], .little)))),
++                .bf16 => bf16ToF64(std.mem.readInt(u16, v_local_bytes[row_off + 2 * j ..][0..2], .little)),
++            };
++            tmp[j] = v / s;
++        }
++        fwht128InPlace(tmp);
++        for (0..local_len) |j| {
++            switch (dtype) {
++                .f32 => {
++                    const f: f32 = @floatCast(tmp[j]);
++                    std.mem.writeInt(u32, out[row_off + 4 * j ..][0..4], @bitCast(f), .little);
++                },
++                .bf16 => {
++                    std.mem.writeInt(u16, out[row_off + 2 * j ..][0..2], f64ToBf16(tmp[j]), .little);
++                },
++            }
++        }
++    }
++    return out;
++}
++
++fn allocZeroF32(driver: *const cuda.Driver, stream: cuda.Stream, elems: usize) !cuda.DeviceBuffer {
++    var buf = try cuda.DeviceBuffer.alloc(driver, elems * @sizeOf(f32));
++    errdefer buf.free();
++    try buf.fill8(0, stream.handle);
++    return buf;
++}
++
++pub const Adapter = struct {
++    gpa: std.mem.Allocator,
++    io: std.Io,
++    dir: []u8,
++    bank_mode: bool,
++    n_layers: usize,
++    dtype: DType = .f32,
++    rank: u32,
++    world: u32,
++    d_alpha: cuda.DeviceBuffer, // Fixed 32-byte [8]f32 address for CUDA-graph-safe hot-swap
++    z_dev: cuda.DeviceBuffer, // Fixed [max_chunk_rows, max_rank] f32 scratch
++    current_alphas: [bank_rank]f32 = @splat(0.0),
++    slot_gens: [max_slots]u64 = @splat(0),
++    slot_dirs: [max_slots]?[]u8 = @splat(null),
++    bank_json_path: []u8,
++    alpha_file_path: ?[]u8 = null,
++    last_bank_mtime: ?std.Io.Timestamp = null,
++    last_alpha_mtime: ?std.Io.Timestamp = null,
++    zero_scratch: []u8,
++    attn_out: [max_layers]?SiteWeights = @splat(null),
++    shared_down: [max_layers]?SiteWeights = @splat(null),
++    cap: *CaptureState,
++
++    pub fn deinit(self: *Adapter) void {
++        self.gpa.free(self.dir);
++        self.gpa.free(self.bank_json_path);
++        if (self.alpha_file_path) |p| self.gpa.free(p);
++        for (&self.slot_dirs) |*sd| {
++            if (sd.*) |p| self.gpa.free(p);
++        }
++        self.gpa.free(self.zero_scratch);
++        for (&self.attn_out) |*slot| if (slot.*) |*w| w.deinit(self.gpa);
++        for (&self.shared_down) |*slot| if (slot.*) |*w| w.deinit(self.gpa);
++        self.cap.deinit(self.gpa);
++        self.gpa.destroy(self.cap);
++        self.z_dev.free();
++        self.d_alpha.free();
++    }
++
++    pub fn get(self: *const Adapter, layer: usize, site: Site) ?SiteWeights {
++        if (layer >= max_layers) return null;
++        return switch (site) {
++            .attn_out => self.attn_out[layer],
++            .shared_down => self.shared_down[layer],
++        };
++    }
++
++    pub fn loadFromEnv(
++        gpa: std.mem.Allocator,
++        io: std.Io,
++        driver: *const cuda.Driver,
++        stream: cuda.Stream,
++        pack: *const Pack,
++        cfg: *const Config,
++        rank: u32,
++        world: u32,
++    ) !?*Adapter {
++        const env = @import("sys").environment;
++        const dir_opt = try env.path("TF_DSV41_SIDECAR_PATH", env.rawText("TF_DSV41_SIDECAR_PATH"));
++        if (dir_opt == null or dir_opt.?.len == 0) return null;
++        const alpha_opt = try env.read(?f64, "TF_DSV41_SIDECAR_ALPHA", null);
++        const override_alpha: ?f32 = if (alpha_opt) |af| blk: {
++            const f: f32 = @floatCast(af);
++            if (!std.math.isFinite(f)) return error.InvalidSidecarAlpha;
++            break :blk f;
++        } else null;
++        const ptr = try gpa.create(Adapter);
++        errdefer gpa.destroy(ptr);
++        ptr.* = try loadFromDir(gpa, io, driver, stream, pack, cfg, rank, world, dir_opt.?, override_alpha);
++        return ptr;
++    }
++
++    fn readLocalSuh(gpa: std.mem.Allocator, io: std.Io, pack: *const Pack, key: []const u8, local_lo: usize, local_len: usize) !?[]u8 {
++        const info = pack.get(key) orelse return null;
++        const suh_bytes = try gpa.alloc(u8, local_len * 2);
++        errdefer gpa.free(suh_bytes);
++        try pack.read(io, info, .{ .offset = @as(u64, local_lo) * 2, .len = @as(u64, local_len) * 2, .stride = 0, .count = 1 }, suh_bytes);
++        return suh_bytes;
++    }
++
++    pub fn loadFromDir(
++        gpa: std.mem.Allocator,
++        io: std.Io,
++        driver: *const cuda.Driver,
++        stream: cuda.Stream,
++        pack: *const Pack,
++        cfg: *const Config,
++        rank: u32,
++        world: u32,
++        dir: []const u8,
++        override_alpha: ?f32,
++    ) !Adapter {
++        const n_layers = @min(max_layers, @as(usize, cfg.layers));
++        const bank_json_path = try std.fs.path.join(gpa, &.{ dir, "bank.json" });
++        errdefer gpa.free(bank_json_path);
++
++        const has_bank_json = blk: {
++            _ = std.Io.Dir.cwd().statFile(io, bank_json_path, .{}) catch break :blk false;
++            break :blk true;
++        };
++
++        var alpha_buf = try cuda.DeviceBuffer.alloc(driver, bank_rank * @sizeOf(f32));
++        errdefer alpha_buf.free();
++        const zero_alphas: [bank_rank]f32 = @splat(0.0);
++        try alpha_buf.uploadAsync(0, std.mem.sliceAsBytes(&zero_alphas), stream.handle);
++
++        var z_buf = try cuda.DeviceBuffer.alloc(driver, max_chunk_rows * max_rank * @sizeOf(f32));
++        errdefer z_buf.free();
++
++        const ctl_path = try std.fs.path.join(gpa, &.{ dir, "capture_ctl.json" });
++        errdefer gpa.free(ctl_path);
++        const captures_dir = try std.fs.path.join(gpa, &.{ dir, "captures" });
++        errdefer gpa.free(captures_dir);
++        const cap_ptr = try gpa.create(CaptureState);
++        errdefer gpa.destroy(cap_ptr);
++        cap_ptr.* = .{ .ctl_path = ctl_path, .captures_dir = captures_dir };
++
++        const attn_d_full: usize = @as(usize, cfg.o_groups) * @as(usize, cfg.o_lora);
++        const sh_d_full: usize = @as(usize, cfg.expert_width);
++        const d_out: usize = @as(usize, cfg.hidden);
++        const attn_share = try partition.outputShare(@intCast(attn_d_full), cfg.o_groups, rank, world);
++        const sh_share = try partition.share(@intCast(sh_d_full), rank, world);
++        const max_row_elems = @max(d_out, @max(@as(usize, attn_share.len), @as(usize, sh_share.len)));
++        const zero_scratch = try gpa.alloc(u8, slot_rank * max_row_elems * @sizeOf(f32));
++        errdefer gpa.free(zero_scratch);
++        @memset(zero_scratch, 0);
++
++        const dir_dup = try gpa.dupe(u8, dir);
++        errdefer gpa.free(dir_dup);
++
++        var self: Adapter = .{
++            .gpa = gpa,
++            .io = io,
++            .dir = dir_dup,
++            .bank_mode = has_bank_json,
++            .n_layers = n_layers,
++            .rank = rank,
++            .world = world,
++            .d_alpha = alpha_buf,
++            .z_dev = z_buf,
++            .bank_json_path = bank_json_path,
++            .zero_scratch = zero_scratch,
++            .cap = cap_ptr,
++        };
++        errdefer self.deinit();
++
++        // Pre-allocate all 40 backbone layers in FP32 rank=8 and cache local .suh scales in host RAM.
++        var key_buf: [128]u8 = undefined;
++        var n_suh: usize = 0;
++        for (0..n_layers) |l| {
++            const attn_key = try std.fmt.bufPrint(&key_buf, "layers.{d}.attn.wo_b.suh", .{l});
++            const attn_suh = try readLocalSuh(gpa, io, pack, attn_key, attn_share.lo, attn_share.len);
++            if (attn_suh != null) n_suh += 1;
++            var au = try allocZeroF32(driver, stream, bank_rank * d_out);
++            errdefer au.free();
++            var av = try allocZeroF32(driver, stream, bank_rank * attn_share.len);
++            errdefer av.free();
++            var avp: ?cuda.DeviceBuffer = if (attn_suh != null) try allocZeroF32(driver, stream, bank_rank * attn_share.len) else null;
++            errdefer if (avp) |*b| b.free();
++            var ag = try allocZeroF32(driver, stream, bank_rank * attn_share.len);
++            errdefer ag.free();
++            var agp: ?cuda.DeviceBuffer = if (attn_suh != null) try allocZeroF32(driver, stream, bank_rank * attn_share.len) else null;
++            errdefer if (agp) |*b| b.free();
++            const ag_params = try allocZeroF32(driver, stream, bank_rank * 2);
++            self.attn_out[l] = .{
++                .u_t = au,
++                .v_t = av,
++                .v_prerot_t = avp,
++                .g_t = ag,
++                .g_prerot_t = agp,
++                .gate_params = ag_params,
++                .suh_f16 = attn_suh,
++                .dtype = .f32,
++                .d_out = d_out,
++                .d_in_full = attn_d_full,
++                .d_in_local = attn_share.len,
++                .local_lo = attn_share.lo,
++                .rank = bank_rank,
++            };
++
++            const sh_key = try std.fmt.bufPrint(&key_buf, "layers.{d}.ffn.shared_experts.w2.suh", .{l});
++            const sh_suh = try readLocalSuh(gpa, io, pack, sh_key, sh_share.lo, sh_share.len);
++            if (sh_suh != null) n_suh += 1;
++            var su = try allocZeroF32(driver, stream, bank_rank * d_out);
++            errdefer su.free();
++            var sv = try allocZeroF32(driver, stream, bank_rank * sh_share.len);
++            errdefer sv.free();
++            var svp: ?cuda.DeviceBuffer = if (sh_suh != null) try allocZeroF32(driver, stream, bank_rank * sh_share.len) else null;
++            errdefer if (svp) |*b| b.free();
++            var sg = try allocZeroF32(driver, stream, bank_rank * sh_share.len);
++            errdefer sg.free();
++            var sgp: ?cuda.DeviceBuffer = if (sh_suh != null) try allocZeroF32(driver, stream, bank_rank * sh_share.len) else null;
++            errdefer if (sgp) |*b| b.free();
++            const sg_params = try allocZeroF32(driver, stream, bank_rank * 2);
++            self.shared_down[l] = .{
++                .u_t = su,
++                .v_t = sv,
++                .v_prerot_t = svp,
++                .g_t = sg,
++                .g_prerot_t = sgp,
++                .gate_params = sg_params,
++                .suh_f16 = sh_suh,
++                .dtype = .f32,
++                .d_out = d_out,
++                .d_in_full = sh_d_full,
++                .d_in_local = sh_share.len,
++                .local_lo = sh_share.lo,
++                .rank = bank_rank,
++            };
++        }
++        try stream.synchronize();
++
++        if (has_bank_json) {
++            var st_mut = stream;
++            self.reloadBankLocked(&st_mut, true) catch |err| {
++                std.log.scoped(.dsv41).warn("dsv41 sidecar: initial bank.json load failed: {s}", .{@errorName(err)});
++            };
++            std.log.scoped(.dsv41).info(
++                "dsv41 sidecar: rank {d}/{d} pre-allocated {d} layers x rank {d} ({d} cached .suh) from {s}",
++                .{ rank, world, n_layers, bank_rank, n_suh, dir },
++            );
++        } else {
++            var st_mut = stream;
++            const manifest_path = try std.fs.path.join(gpa, &.{ dir, "sidecar.json" });
++            defer gpa.free(manifest_path);
++            const manifest_text = try std.Io.Dir.cwd().readFileAlloc(io, manifest_path, gpa, .limited(1 << 22));
++            defer gpa.free(manifest_text);
++            var manifest = try sm.parseManifest(gpa, manifest_text);
++            defer manifest.deinit();
++
++            const initial_alpha: f32 = override_alpha orelse manifest.default_alpha;
++            self.alpha_file_path = try std.fs.path.join(gpa, &.{ dir, manifest.alpha_file });
++            const r_load = try self.loadSlotDir(0, dir, &st_mut);
++            var alphas: [bank_rank]f32 = @splat(0.0);
++            for (0..@min(r_load, slot_rank)) |r| alphas[r] = initial_alpha;
++            self.current_alphas = alphas;
++            try self.d_alpha.uploadAsync(0, std.mem.sliceAsBytes(&alphas), stream.handle);
++            try stream.synchronize();
++            if (std.Io.Dir.cwd().statFile(io, self.alpha_file_path.?, .{})) |st_info| {
++                self.last_alpha_mtime = st_info.mtime;
++            } else |_| {}
++            std.log.scoped(.dsv41).info(
++                "dsv41 sidecar: rank {d}/{d} loaded legacy v1 into slot 0 (rank={d}, alpha={d:.4}) from {s}",
++                .{ rank, world, r_load, initial_alpha, dir },
++            );
++        }
++        return self;
++    }
++
++    fn zeroSlotRows(self: *Adapter, slot: usize, stream: *cuda.Stream) !void {
++        const row_lo = slot * slot_rank;
++        const zero_gp: [slot_rank * 2]f32 = @splat(0.0);
++        const zero_gp_bytes = std.mem.sliceAsBytes(&zero_gp);
++        for (0..self.n_layers) |l| {
++            inline for (0..2) |si| {
++                const sw_opt = if (si == 0) self.attn_out[l] else self.shared_down[l];
++                if (sw_opt) |sw| {
++                    const u_bytes = slot_rank * sw.d_out * @sizeOf(f32);
++                    const v_bytes = slot_rank * sw.d_in_local * @sizeOf(f32);
++                    try sw.u_t.uploadAsync(row_lo * sw.d_out * @sizeOf(f32), self.zero_scratch[0..u_bytes], stream.handle);
++                    try sw.v_t.uploadAsync(row_lo * sw.d_in_local * @sizeOf(f32), self.zero_scratch[0..v_bytes], stream.handle);
++                    try sw.g_t.uploadAsync(row_lo * sw.d_in_local * @sizeOf(f32), self.zero_scratch[0..v_bytes], stream.handle);
++                    try sw.gate_params.uploadAsync(row_lo * 2 * @sizeOf(f32), zero_gp_bytes, stream.handle);
++                    if (sw.v_prerot_t) |vp| {
++                        try vp.uploadAsync(row_lo * sw.d_in_local * @sizeOf(f32), self.zero_scratch[0..v_bytes], stream.handle);
++                    }
++                    if (sw.g_prerot_t) |gp| {
++                        try gp.uploadAsync(row_lo * sw.d_in_local * @sizeOf(f32), self.zero_scratch[0..v_bytes], stream.handle);
++                    }
++                }
++            }
++        }
++    }
++
++    fn loadSlotDir(self: *Adapter, slot: usize, slot_dir: []const u8, stream: *cuda.Stream) !usize {
++        const core = @import("core");
++        const manifest_path = try std.fs.path.join(self.gpa, &.{ slot_dir, "sidecar.json" });
++        defer self.gpa.free(manifest_path);
++        const manifest_text = try std.Io.Dir.cwd().readFileAlloc(self.io, manifest_path, self.gpa, .limited(1 << 22));
++        defer self.gpa.free(manifest_text);
++
++        var manifest = try sm.parseManifest(self.gpa, manifest_text);
++        defer manifest.deinit();
++
++        const st_path = try std.fs.path.join(self.gpa, &.{ slot_dir, manifest.safetensors_file });
++        defer self.gpa.free(st_path);
++        var st = try core.safetensors.File.open(self.gpa, self.io, st_path);
++        defer st.close(self.io);
++
++        try self.zeroSlotRows(slot, stream);
++        const row_lo = slot * slot_rank;
++        var max_r_loaded: usize = 0;
++
++        for (manifest.targets) |t| {
++            if (t.layer >= self.n_layers) continue;
++            const sw_opt = switch (t.site) {
++                .attn_out => self.attn_out[t.layer],
++                .shared_down => self.shared_down[t.layer],
++            };
++            const sw = sw_opt orelse continue;
++            const r_use = @min(t.rank, slot_rank);
++            if (r_use == 0) continue;
++            if (t.d_out != sw.d_out or t.d_in != sw.d_in_full) {
++                std.log.scoped(.dsv41).warn("dsv41 sidecar: slot {d} L{d} {s} shape mismatch ({d}x{d} vs {d}x{d}), skipping", .{ slot, t.layer, @tagName(t.site), t.d_out, t.d_in, sw.d_out, sw.d_in_full });
++                continue;
++            }
++            const tu = st.get(t.u_tensor) orelse return error.MissingSidecarTensor;
++            const tv = st.get(t.v_tensor) orelse return error.MissingSidecarTensor;
++            const eb = manifest.dtype.elemBytes();
++            if (tu.bytes.len != t.rank * t.d_out * eb or tv.bytes.len != t.rank * t.d_in * eb) return error.UnexpectedSidecarSize;
++
++            const u_f32 = try convertToF32Bytes(self.gpa, tu.bytes[0 .. r_use * t.d_out * eb], manifest.dtype);
++            defer self.gpa.free(u_f32);
++            const v_local_raw = try sliceVBytes(self.gpa, tv.bytes, manifest.dtype, r_use, t.d_in, sw.local_lo, sw.d_in_local);
++            defer self.gpa.free(v_local_raw);
++            const v_local_f32 = try convertToF32Bytes(self.gpa, v_local_raw, manifest.dtype);
++            defer self.gpa.free(v_local_f32);
++
++            try sw.u_t.uploadAsync(row_lo * sw.d_out * @sizeOf(f32), u_f32, stream.handle);
++            try sw.v_t.uploadAsync(row_lo * sw.d_in_local * @sizeOf(f32), v_local_f32, stream.handle);
++
++            if (sw.suh_f16) |suh_bytes| {
++                if (sw.v_prerot_t) |vp| {
++                    const vp_f32 = try buildPreRotatedV(self.gpa, v_local_f32, suh_bytes, .f32, r_use, sw.d_in_local);
++                    defer self.gpa.free(vp_f32);
++                    try vp.uploadAsync(row_lo * sw.d_in_local * @sizeOf(f32), vp_f32, stream.handle);
++                }
++            }
++
++            if (t.gate_enabled) {
++                const g_name = t.g_tensor orelse return error.MissingSidecarTensor;
++                const tg = st.get(g_name) orelse return error.MissingSidecarTensor;
++                if (tg.bytes.len != t.rank * t.d_in * eb) return error.UnexpectedSidecarSize;
++                const g_local_raw = try sliceVBytes(self.gpa, tg.bytes, manifest.dtype, r_use, t.d_in, sw.local_lo, sw.d_in_local);
++                defer self.gpa.free(g_local_raw);
++                const g_local_f32 = try convertToF32Bytes(self.gpa, g_local_raw, manifest.dtype);
++                defer self.gpa.free(g_local_f32);
++                try sw.g_t.uploadAsync(row_lo * sw.d_in_local * @sizeOf(f32), g_local_f32, stream.handle);
++
++                if (sw.suh_f16) |suh_bytes| {
++                    if (sw.g_prerot_t) |gp_buf| {
++                        const gp_f32 = try buildPreRotatedV(self.gpa, g_local_f32, suh_bytes, .f32, r_use, sw.d_in_local);
++                        defer self.gpa.free(gp_f32);
++                        try gp_buf.uploadAsync(row_lo * sw.d_in_local * @sizeOf(f32), gp_f32, stream.handle);
++                    }
++                }
++
++                var gp: [slot_rank * 2]f32 = @splat(0.0);
++                for (0..r_use) |r| {
++                    gp[2 * r] = 1.0;
++                    const tau_r = if (t.has_tau_tp2 and self.world == 2 and self.rank < 2)
++                        t.gate_tau_tp2[self.rank][r]
++                    else
++                        t.gate_tau[r];
++                    gp[2 * r + 1] = tau_r;
++                }
++                try sw.gate_params.uploadAsync(row_lo * 2 * @sizeOf(f32), std.mem.sliceAsBytes(&gp), stream.handle);
++            }
++            max_r_loaded = @max(max_r_loaded, r_use);
++        }
++        try stream.synchronize();
++        return max_r_loaded;
++    }
++
++    fn reloadBankLocked(self: *Adapter, stream: *cuda.Stream, force: bool) !void {
++        const st_info = std.Io.Dir.cwd().statFile(self.io, self.bank_json_path, .{}) catch return;
++        if (!force) {
++            if (self.last_bank_mtime) |prev| if (std.meta.eql(prev, st_info.mtime)) return;
++        }
++        const text = std.Io.Dir.cwd().readFileAlloc(self.io, self.bank_json_path, self.gpa, .limited(1 << 20)) catch return;
++        defer self.gpa.free(text);
++        var bm = sm.parseBankManifest(self.gpa, text) catch |err| {
++            std.log.scoped(.dsv41).warn("dsv41 sidecar: invalid bank.json: {s}", .{@errorName(err)});
++            return;
++        };
++        defer bm.deinit();
++
++        var next_alphas: [bank_rank]f32 = @splat(0.0);
++        for (bm.slots, 0..) |spec, s| {
++            const prev_dir = self.slot_dirs[s] orelse "";
++            const dir_changed = !std.mem.eql(u8, prev_dir, spec.dir);
++            if (spec.dir.len > 0 and spec.rank > 0) {
++                if (force or spec.generation != self.slot_gens[s] or dir_changed) {
++                    const full_slot_dir = if (std.fs.path.isAbsolute(spec.dir))
++                        try self.gpa.dupe(u8, spec.dir)
++                    else
++                        try std.fs.path.join(self.gpa, &.{ self.dir, spec.dir });
++                    defer self.gpa.free(full_slot_dir);
++                    const r_loaded = self.loadSlotDir(s, full_slot_dir, stream) catch |err| {
++                        std.log.scoped(.dsv41).warn("dsv41 sidecar: rank {d} failed loading slot {d} ({s}): {s}", .{ self.rank, s, full_slot_dir, @errorName(err) });
++                        continue;
++                    };
++                    if (self.slot_dirs[s]) |old| self.gpa.free(old);
++                    self.slot_dirs[s] = try self.gpa.dupe(u8, spec.dir);
++                    self.slot_gens[s] = spec.generation;
++                    std.log.scoped(.dsv41).info("dsv41 sidecar: rank {d} loaded slot {d} gen={d} rank={d} dir={s}", .{ self.rank, s, spec.generation, r_loaded, spec.dir });
++                }
++                if (spec.enabled and spec.alpha != 0.0) {
++                    const r_active = @min(spec.rank, slot_rank);
++                    for (0..r_active) |r| next_alphas[s * slot_rank + r] = spec.alpha;
++                }
++            } else if (self.slot_gens[s] != 0 or prev_dir.len > 0) {
++                try self.zeroSlotRows(s, stream);
++                try stream.synchronize();
++                if (self.slot_dirs[s]) |old| {
++                    self.gpa.free(old);
++                    self.slot_dirs[s] = null;
++                }
++                self.slot_gens[s] = 0;
++                std.log.scoped(.dsv41).info("dsv41 sidecar: rank {d} cleared slot {d}", .{ self.rank, s });
++            }
++        }
++        self.last_bank_mtime = st_info.mtime;
++        if (!std.mem.eql(f32, &next_alphas, &self.current_alphas)) {
++            self.current_alphas = next_alphas;
++            try self.d_alpha.uploadAsync(0, std.mem.sliceAsBytes(&next_alphas), stream.handle);
++            std.log.scoped(.dsv41).info(
++                "dsv41 sidecar: rank {d} hot-swapped alphas -> [{d:.3},{d:.3},{d:.3},{d:.3}]",
++                .{ self.rank, next_alphas[0], next_alphas[2], next_alphas[4], next_alphas[6] },
++            );
++        }
++    }
++
++    fn syncCaptureCtl(self: *Adapter) void {
++        const st_info = std.Io.Dir.cwd().statFile(self.io, self.cap.ctl_path, .{}) catch return;
++        if (self.cap.last_ctl_mtime) |prev| if (std.meta.eql(prev, st_info.mtime)) return;
++        const text = std.Io.Dir.cwd().readFileAlloc(self.io, self.cap.ctl_path, self.gpa, .limited(4096)) catch return;
++        defer self.gpa.free(text);
++        var ctl = sm.parseCaptureCtl(self.gpa, text) catch return;
++        defer ctl.deinit();
++        self.cap.last_ctl_mtime = st_info.mtime;
++
++        if (ctl.req_id.len == 0) {
++            self.cap.armed = false;
++            return;
++        }
++        if (self.cap.req_id) |old| self.gpa.free(old);
++        self.cap.req_id = self.gpa.dupe(u8, ctl.req_id) catch return;
++        self.cap.tail_k = ctl.tail_k;
++        self.cap.resetEntries();
++        self.cap.armed = true;
++        std.log.scoped(.dsv41).info("dsv41 sidecar: rank {d} armed TFCAP01 capture req_id={s} tail_k={d}", .{ self.rank, ctl.req_id, ctl.tail_k });
++    }
++
++    pub fn syncBank(self: *Adapter, stream: *cuda.Stream) void {
++        if (self.bank_mode) {
++            self.reloadBankLocked(stream, false) catch {};
++        } else if (self.alpha_file_path) |path| {
++            if (std.Io.Dir.cwd().statFile(self.io, path, .{})) |st_info| {
++                const changed = if (self.last_alpha_mtime) |prev| !std.meta.eql(prev, st_info.mtime) else true;
++                if (changed) {
++                    if (std.Io.Dir.cwd().readFileAlloc(self.io, path, self.gpa, .limited(256))) |text| {
++                        defer self.gpa.free(text);
++                        if (sm.parseAlphaText(text)) |next_alpha| {
++                            self.last_alpha_mtime = st_info.mtime;
++                            var next_alphas: [bank_rank]f32 = @splat(0.0);
++                            next_alphas[0] = next_alpha;
++                            next_alphas[1] = next_alpha;
++                            if (!std.mem.eql(f32, &next_alphas, &self.current_alphas)) {
++                                self.current_alphas = next_alphas;
++                                self.d_alpha.uploadAsync(0, std.mem.sliceAsBytes(&next_alphas), stream.handle) catch {};
++                            }
++                        } else |_| {}
++                    } else |_| {}
++                }
++            } else |_| {}
++        }
++        self.syncCaptureCtl();
++    }
++
++    /// Kept for zero-change compatibility with existing call sites in forward.zig, forward_follow.zig, batch.zig.
++    pub fn syncAlpha(self: *Adapter, stream: *cuda.Stream) void {
++        self.syncBank(stream);
++    }
++
++    fn flushCapture(self: *const Adapter) !void {
++        const req_id = self.cap.req_id orelse return;
++        if (req_id.len == 0) return;
++
++        var list: std.ArrayList(sm.CaptureEntry) = .empty;
++        defer list.deinit(self.gpa);
++
++        for (0..self.n_layers) |l| {
++            inline for (0..2) |si| {
++                const e = self.cap.entries[l][si];
++                if (e.rows_pooled > 0 and e.x_mean.len > 0 and e.y_mean.len > 0) {
++                    try list.append(self.gpa, .{
++                        .layer = @intCast(l),
++                        .site_id = @intCast(si),
++                        .rows_pooled = e.rows_pooled,
++                        .x_mean = e.x_mean,
++                        .y_mean = e.y_mean,
++                    });
++                }
++            }
++        }
++        if (list.items.len == 0) return;
++
++        const bytes = try sm.encodeTfcapBytes(self.gpa, self.rank, self.world, @intCast(self.cap.tail_k), list.items);
++        defer self.gpa.free(bytes);
++
++        const cwd = std.Io.Dir.cwd();
++        try cwd.createDirPath(self.io, self.cap.captures_dir);
++        const final_name = try std.fmt.allocPrint(self.gpa, "{s}_rank{d}.bin", .{ req_id, self.rank });
++        defer self.gpa.free(final_name);
++        const tmp_name = try std.fmt.allocPrint(self.gpa, "{s}_rank{d}.bin.tmp", .{ req_id, self.rank });
++        defer self.gpa.free(tmp_name);
++        const final_path = try std.fs.path.join(self.gpa, &.{ self.cap.captures_dir, final_name });
++        defer self.gpa.free(final_path);
++        const tmp_path = try std.fs.path.join(self.gpa, &.{ self.cap.captures_dir, tmp_name });
++        defer self.gpa.free(tmp_path);
++
++        try cwd.writeFile(self.io, .{ .sub_path = tmp_path, .data = bytes });
++        cwd.rename(tmp_path, cwd, final_path, self.io) catch |err| {
++            cwd.deleteFile(self.io, tmp_path) catch {};
++            return err;
++        };
++        std.log.scoped(.dsv41).info("dsv41 sidecar: rank {d} wrote TFCAP01 capture {s} ({d} sites, {d} bytes)", .{ self.rank, final_path, list.items.len, bytes.len });
++    }
++
++    fn capturePreSidecar(
++        self: *const Adapter,
++        stream: cuda.Stream,
++        layer: usize,
++        site: Site,
++        sw: SiteWeights,
++        x_ptr: u64,
++        x_dtype: i32,
++        x_stride: usize,
++        x_col_offset: usize,
++        y_ptr: u64,
++        y_dtype: i32,
++        y_stride: usize,
++        rows: usize,
++    ) !void {
++        const m = @min(rows, self.cap.tail_k);
++        if (m == 0) return;
++        const r_start = rows - m;
++        const x_eb: usize = switch (x_dtype) {
++            0, 1 => 2,
++            2 => 4,
++            else => return error.BadSidecarDType,
++        };
++        const y_eb: usize = switch (y_dtype) {
++            1 => 2,
++            2 => 4,
++            else => return error.BadSidecarDType,
++        };
++        try stream.synchronize();
++
++        const x_raw = try self.gpa.alloc(u8, m * x_stride * x_eb);
++        defer self.gpa.free(x_raw);
++        try cuda.memory.download(stream.d, x_ptr + r_start * x_stride * x_eb, x_raw);
++
++        const y_raw = try self.gpa.alloc(u8, m * y_stride * y_eb);
++        defer self.gpa.free(y_raw);
++        try cuda.memory.download(stream.d, y_ptr + r_start * y_stride * y_eb, y_raw);
++
++        const slot_buf = &self.cap.entries[layer][@intFromEnum(site)];
++        if (slot_buf.x_mean.len != sw.d_in_local) {
++            if (slot_buf.x_mean.len != 0) self.gpa.free(slot_buf.x_mean);
++            slot_buf.x_mean = try self.gpa.alloc(f32, sw.d_in_local);
++        }
++        if (slot_buf.y_mean.len != sw.d_out) {
++            if (slot_buf.y_mean.len != 0) self.gpa.free(slot_buf.y_mean);
++            slot_buf.y_mean = try self.gpa.alloc(f32, sw.d_out);
++        }
++        const inv_m: f64 = 1.0 / @as(f64, @floatFromInt(m));
++        for (0..sw.d_in_local) |j| {
++            var acc: f64 = 0.0;
++            for (0..m) |r| {
++                const off = (r * x_stride + x_col_offset + j) * x_eb;
++                const val: f64 = switch (x_dtype) {
++                    0 => f16ToF64(std.mem.readInt(u16, x_raw[off..][0..2], .little)),
++                    1 => bf16ToF64(std.mem.readInt(u16, x_raw[off..][0..2], .little)),
++                    2 => @floatCast(@as(f32, @bitCast(std.mem.readInt(u32, x_raw[off..][0..4], .little)))),
++                    else => unreachable,
++                };
++                acc += val;
++            }
++            slot_buf.x_mean[j] = @floatCast(acc * inv_m);
++        }
++        for (0..sw.d_out) |c| {
++            var acc: f64 = 0.0;
++            for (0..m) |r| {
++                const off = (r * y_stride + c) * y_eb;
++                const val: f64 = switch (y_dtype) {
++                    1 => bf16ToF64(std.mem.readInt(u16, y_raw[off..][0..2], .little)),
++                    2 => @floatCast(@as(f32, @bitCast(std.mem.readInt(u32, y_raw[off..][0..4], .little)))),
++                    else => unreachable,
++                };
++                acc += val;
++            }
++            slot_buf.y_mean[c] = @floatCast(acc * inv_m);
++        }
++        slot_buf.rows_pooled = @intCast(m);
++
++        // Flush once the final backbone layer's shared_down completes.
++        if (layer + 1 == self.n_layers and site == .shared_down) {
++            self.cap.armed = false;
++            self.flushCapture() catch |err| {
++                std.log.scoped(.dsv41).warn("dsv41 sidecar: rank {d} TFCAP01 flush failed: {s}", .{ self.rank, @errorName(err) });
++            };
++        }
++    }
++
++    /// Launch `y[r, :] += sum_k d_alpha[k] * U_t[k] * (V_local_t[k] . x[r, :])` chunked at `max_chunk_rows`.
++    pub fn apply(
++        self: *const Adapter,
++        ops: Ops,
++        layer: usize,
++        site: Site,
++        prerot: bool,
++        x_ptr: u64,
++        x_dtype: i32,
++        x_stride: usize,
++        x_col_offset: usize,
++        y_ptr: u64,
++        y_dtype: i32,
++        y_stride: usize,
++        rows: usize,
++    ) !void {
++        if (rows == 0) return;
++        const sw = self.get(layer, site) orelse return;
++        // Capture pre-sidecar (base frozen linear output) before adding the sidecar delta.
++        // Prefill paths emit prerot=false; overwrite earlier encoder cuts so the final tail wins.
++        if (self.cap.armed and !prerot) {
++            try self.capturePreSidecar(ops.s, layer, site, sw, x_ptr, x_dtype, x_stride, x_col_offset, y_ptr, y_dtype, y_stride, rows);
++        }
++        const v_buf = if (prerot) (sw.v_prerot_t orelse return error.MissingSidecarPrerot) else sw.v_t;
++        const g_buf = if (prerot) (sw.g_prerot_t orelse return error.MissingSidecarPrerot) else sw.g_t;
++        const w_dtype: i32 = switch (sw.dtype) {
++            .f32 => 0,
++            .bf16 => 1,
++        };
++        const x_eb: usize = switch (x_dtype) {
++            0, 1 => 2,
++            2 => 4,
++            else => return error.BadSidecarDType,
++        };
++        const y_eb: usize = switch (y_dtype) {
++            1 => 2,
++            2 => 4,
++            else => return error.BadSidecarDType,
++        };
++        var r0: usize = 0;
++        while (r0 < rows) : (r0 += max_chunk_rows) {
++            const m = @min(max_chunk_rows, rows - r0);
++            const xp = x_ptr + r0 * x_stride * x_eb;
++            const yp = y_ptr + r0 * y_stride * y_eb;
++            try ops.sidecarProjV(xp, x_dtype, x_stride, x_col_offset, v_buf.ptr, g_buf.ptr, w_dtype, self.z_dev.ptr, self.d_alpha.ptr, sw.gate_params.ptr, sw.d_in_local, sw.rank, max_rank, m);
++            try ops.sidecarAddU(yp, y_dtype, y_stride, self.z_dev.ptr, sw.u_t.ptr, w_dtype, self.d_alpha.ptr, sw.d_out, sw.rank, max_rank, m);
++        }
++    }
++};
++
++test "fwht128 is its own inverse" {
++    var x: [128]f64 = undefined;
++    var orig: [128]f64 = undefined;
++    for (0..128) |i| {
++        const v: f64 = @sin(@as(f64, @floatFromInt(i)) * 0.37) + 0.25;
++        x[i] = v;
++        orig[i] = v;
++    }
++    fwht128InPlace(&x);
++    fwht128InPlace(&x);
++    for (x, orig) |a, b| try std.testing.expectApproxEqAbs(b, a, 1e-12);
++}
+diff --git a/zig/src/families/deepseek_v41/sidecar_manifest.zig b/zig/src/families/deepseek_v41/sidecar_manifest.zig
+new file mode 100644
+index 00000000..1bab897e
+--- /dev/null
++++ b/zig/src/families/deepseek_v41/sidecar_manifest.zig
+@@ -0,0 +1,500 @@
++//! Pure-host parser and validator for Universal Lossless Low-Rank Sidecar manifests (`sidecar.json`),
++//! 4-slot bank manifests (`bank.json`, `universal-sidecar-bank/v2`), capture control files
++//! (`capture_ctl.json`), and `TFCAP01` binary capture writer.
++//! Kept free of CUDA imports so `zig test sidecar_manifest.zig` runs cleanly on any CPU host.
++
++const std = @import("std");
++
++pub const max_layers: usize = 48;
++pub const max_slots: usize = 4;
++pub const max_slot_rank: usize = 2;
++pub const total_bank_rank: usize = max_slots * max_slot_rank; // 8
++pub const max_rank: usize = 32;
++pub const schema_version = "universal-sidecar/v1";
++pub const bank_schema_version = "universal-sidecar-bank/v2";
++pub const tfcap_magic = "TFCAP01\x00";
++
++pub const DType = enum {
++    f32,
++    bf16,
++
++    pub fn parse(s: []const u8) !DType {
++        if (std.mem.eql(u8, s, "fp32") or std.mem.eql(u8, s, "f32") or std.mem.eql(u8, s, "F32")) return .f32;
++        if (std.mem.eql(u8, s, "bf16") or std.mem.eql(u8, s, "BF16")) return .bf16;
++        return error.UnsupportedSidecarDType;
++    }
++
++    pub fn elemBytes(self: DType) usize {
++        return switch (self) {
++            .f32 => 4,
++            .bf16 => 2,
++        };
++    }
++};
++
++pub const Site = enum {
++    attn_out,
++    shared_down,
++
++    pub fn parse(s: []const u8) !Site {
++        if (std.mem.eql(u8, s, "attn_out")) return .attn_out;
++        if (std.mem.eql(u8, s, "shared_down")) return .shared_down;
++        return error.UnsupportedSidecarSite;
++    }
++};
++
++pub const TargetMeta = struct {
++    layer: usize,
++    site: Site,
++    u_tensor: []u8,
++    v_tensor: []u8,
++    d_out: usize,
++    d_in: usize,
++    rank: usize,
++    gate_enabled: bool = false,
++    g_tensor: ?[]u8 = null,
++    gate_tau: [max_rank]f32 = @splat(0.0),
++    gate_tau_tp2: [2][max_rank]f32 = @splat(@splat(0.0)),
++    has_tau_tp2: bool = false,
++};
++
++pub const Manifest = struct {
++    gpa: std.mem.Allocator,
++    dtype: DType,
++    default_alpha: f32,
++    rank_max: usize,
++    alignment: usize,
++    safetensors_file: []u8,
++    alpha_file: []u8,
++    targets: []TargetMeta,
++
++    pub fn deinit(self: *Manifest) void {
++        self.gpa.free(self.safetensors_file);
++        self.gpa.free(self.alpha_file);
++        for (self.targets) |t| {
++            self.gpa.free(t.u_tensor);
++            self.gpa.free(t.v_tensor);
++            if (t.g_tensor) |gt| self.gpa.free(gt);
++        }
++        self.gpa.free(self.targets);
++    }
++};
++
++pub const BankSlotSpec = struct {
++    slot: usize,
++    enabled: bool,
++    alpha: f32,
++    rank: usize,
++    generation: u64,
++    dir: []u8,
++};
++
++pub const BankManifest = struct {
++    gpa: std.mem.Allocator,
++    slots: [max_slots]BankSlotSpec,
++
++    pub fn deinit(self: *BankManifest) void {
++        for (&self.slots) |*s| self.gpa.free(s.dir);
++    }
++};
++
++pub const CaptureCtl = struct {
++    gpa: std.mem.Allocator,
++    req_id: []u8,
++    tail_k: usize,
++
++    pub fn deinit(self: *CaptureCtl) void {
++        self.gpa.free(self.req_id);
++    }
++};
++
++pub fn parseAlphaText(text: []const u8) !f32 {
++    const trimmed = std.mem.trim(u8, text, " \t\r\n");
++    if (trimmed.len == 0) return error.InvalidSidecarAlpha;
++    const val = std.fmt.parseFloat(f32, trimmed) catch return error.InvalidSidecarAlpha;
++    if (!std.math.isFinite(val)) return error.InvalidSidecarAlpha;
++    return val;
++}
++
++fn jsonUsize(obj: std.json.ObjectMap, key: []const u8) !usize {
++    const v = obj.get(key) orelse return error.InvalidSidecarManifest;
++    return switch (v) {
++        .integer => |i| if (i >= 0) @intCast(i) else error.InvalidSidecarManifest,
++        else => error.InvalidSidecarManifest,
++    };
++}
++
++fn jsonU64(obj: std.json.ObjectMap, key: []const u8) !u64 {
++    const v = obj.get(key) orelse return error.InvalidSidecarManifest;
++    return switch (v) {
++        .integer => |i| if (i >= 0) @intCast(i) else error.InvalidSidecarManifest,
++        else => error.InvalidSidecarManifest,
++    };
++}
++
++fn jsonF32(obj: std.json.ObjectMap, key: []const u8) !f32 {
++    const v = obj.get(key) orelse return error.InvalidSidecarManifest;
++    const f: f32 = switch (v) {
++        .float => |x| @floatCast(x),
++        .integer => |i| @floatFromInt(i),
++        else => return error.InvalidSidecarManifest,
++    };
++    if (!std.math.isFinite(f)) return error.InvalidSidecarManifest;
++    return f;
++}
++
++fn jsonString(obj: std.json.ObjectMap, key: []const u8) ![]const u8 {
++    const v = obj.get(key) orelse return error.InvalidSidecarManifest;
++    return switch (v) {
++        .string => |s| s,
++        else => error.InvalidSidecarManifest,
++    };
++}
++
++fn jsonBool(obj: std.json.ObjectMap, key: []const u8) !bool {
++    const v = obj.get(key) orelse return error.InvalidSidecarManifest;
++    return switch (v) {
++        .bool => |b| b,
++        else => error.InvalidSidecarManifest,
++    };
++}
++
++pub fn parseManifest(gpa: std.mem.Allocator, json_text: []const u8) !Manifest {
++    var parsed = try std.json.parseFromSlice(std.json.Value, gpa, json_text, .{});
++    defer parsed.deinit();
++    const root = switch (parsed.value) {
++        .object => |o| o,
++        else => return error.InvalidSidecarManifest,
++    };
++    const ver = try jsonString(root, "schema_version");
++    if (!std.mem.eql(u8, ver, schema_version)) return error.UnsupportedSidecarSchema;
++
++    const dtype = try DType.parse(try jsonString(root, "dtype"));
++    const default_alpha = try jsonF32(root, "default_alpha");
++    const rank_max = try jsonUsize(root, "max_rank");
++    if (rank_max == 0 or rank_max > max_rank) return error.InvalidSidecarRank;
++
++    const alignment: usize = if (root.get("alignment")) |av| switch (av) {
++        .integer => |i| if (i > 0) @intCast(i) else return error.InvalidSidecarManifest,
++        else => return error.InvalidSidecarManifest,
++    } else 256;
++
++    const st_name = try jsonString(root, "safetensors_file");
++    const alpha_name = if (root.get("alpha_file")) |af| switch (af) {
++        .string => |s| s,
++        else => "alpha.txt",
++    } else "alpha.txt";
++
++    const t_arr = switch (root.get("targets") orelse return error.InvalidSidecarManifest) {
++        .array => |a| a.items,
++        else => return error.InvalidSidecarManifest,
++    };
++
++    var targets = try gpa.alloc(TargetMeta, t_arr.len);
++    var filled: usize = 0;
++    errdefer {
++        for (targets[0..filled]) |t| {
++            gpa.free(t.u_tensor);
++            gpa.free(t.v_tensor);
++            if (t.g_tensor) |gt| gpa.free(gt);
++        }
++        gpa.free(targets);
++    }
++
++    for (t_arr, 0..) |item, i| {
++        const to = switch (item) {
++            .object => |o| o,
++            else => return error.InvalidSidecarManifest,
++        };
++        const layer = try jsonUsize(to, "layer");
++        if (layer >= max_layers) return error.InvalidSidecarLayer;
++        const site = try Site.parse(try jsonString(to, "site"));
++        const d_out = try jsonUsize(to, "d_out");
++        const d_in = try jsonUsize(to, "d_in");
++        const rank = try jsonUsize(to, "rank");
++        if (d_out == 0 or d_in == 0 or rank == 0 or rank > max_rank) return error.InvalidSidecarShape;
++        const u_dup = try gpa.dupe(u8, try jsonString(to, "u_tensor"));
++        errdefer gpa.free(u_dup);
++        const v_dup = try gpa.dupe(u8, try jsonString(to, "v_tensor"));
++        errdefer gpa.free(v_dup);
++
++        const gate_enabled: bool = if (to.get("gate_enabled")) |_| try jsonBool(to, "gate_enabled") else false;
++        var g_dup: ?[]u8 = null;
++        errdefer if (g_dup) |gt| gpa.free(gt);
++        var gate_tau: [max_rank]f32 = @splat(0.0);
++        var gate_tau_tp2: [2][max_rank]f32 = @splat(@splat(0.0));
++        var has_tau_tp2: bool = false;
++
++        if (gate_enabled) {
++            g_dup = try gpa.dupe(u8, try jsonString(to, "g_tensor"));
++            const tau_val = to.get("gate_tau") orelse return error.InvalidSidecarManifest;
++            const tau_items = switch (tau_val) {
++                .array => |a| a.items,
++                else => return error.InvalidSidecarManifest,
++            };
++            if (tau_items.len != rank) return error.InvalidSidecarManifest;
++            for (tau_items, 0..) |tv, ri| {
++                const tf: f32 = switch (tv) {
++                    .float => |x| @floatCast(x),
++                    .integer => |n| @floatFromInt(n),
++                    else => return error.InvalidSidecarManifest,
++                };
++                if (!std.math.isFinite(tf)) return error.InvalidSidecarManifest;
++                gate_tau[ri] = tf;
++            }
++            if (to.get("gate_tau_tp2")) |tp2_val| {
++                const rows_tp2 = switch (tp2_val) {
++                    .array => |a| a.items,
++                    else => return error.InvalidSidecarManifest,
++                };
++                if (rows_tp2.len != 2) return error.InvalidSidecarManifest;
++                for (rows_tp2, 0..) |rv, r_idx| {
++                    const col_items = switch (rv) {
++                        .array => |a| a.items,
++                        else => return error.InvalidSidecarManifest,
++                    };
++                    if (col_items.len != rank) return error.InvalidSidecarManifest;
++                    for (col_items, 0..) |tv, ri| {
++                        const tf: f32 = switch (tv) {
++                            .float => |x| @floatCast(x),
++                            .integer => |n| @floatFromInt(n),
++                            else => return error.InvalidSidecarManifest,
++                        };
++                        if (!std.math.isFinite(tf)) return error.InvalidSidecarManifest;
++                        gate_tau_tp2[r_idx][ri] = tf;
++                    }
++                }
++                has_tau_tp2 = true;
++            }
++        }
++
++        targets[i] = .{
++            .layer = layer,
++            .site = site,
++            .u_tensor = u_dup,
++            .v_tensor = v_dup,
++            .d_out = d_out,
++            .d_in = d_in,
++            .rank = rank,
++            .gate_enabled = gate_enabled,
++            .g_tensor = g_dup,
++            .gate_tau = gate_tau,
++            .gate_tau_tp2 = gate_tau_tp2,
++            .has_tau_tp2 = has_tau_tp2,
++        };
++        filled += 1;
++    }
++
++    const st_dup = try gpa.dupe(u8, st_name);
++    errdefer gpa.free(st_dup);
++    const al_dup = try gpa.dupe(u8, alpha_name);
++    return .{
++        .gpa = gpa,
++        .dtype = dtype,
++        .default_alpha = default_alpha,
++        .rank_max = rank_max,
++        .alignment = alignment,
++        .safetensors_file = st_dup,
++        .alpha_file = al_dup,
++        .targets = targets,
++    };
++}
++
++pub fn parseBankManifest(gpa: std.mem.Allocator, json_text: []const u8) !BankManifest {
++    var parsed = try std.json.parseFromSlice(std.json.Value, gpa, json_text, .{});
++    defer parsed.deinit();
++    const root = switch (parsed.value) {
++        .object => |o| o,
++        else => return error.InvalidBankManifest,
++    };
++    const ver = try jsonString(root, "schema_version");
++    if (!std.mem.eql(u8, ver, bank_schema_version)) return error.UnsupportedBankSchema;
++    const s_arr = switch (root.get("slots") orelse return error.InvalidBankManifest) {
++        .array => |a| a.items,
++        else => return error.InvalidBankManifest,
++    };
++    if (s_arr.len != max_slots) return error.InvalidBankSlots;
++
++    var out: BankManifest = .{ .gpa = gpa, .slots = undefined };
++    var filled: usize = 0;
++    errdefer {
++        for (0..filled) |j| gpa.free(out.slots[j].dir);
++    }
++    for (s_arr, 0..) |item, i| {
++        const so = switch (item) {
++            .object => |o| o,
++            else => return error.InvalidBankManifest,
++        };
++        const slot_idx = try jsonUsize(so, "slot");
++        if (slot_idx != i) return error.InvalidBankSlots;
++        const enabled = try jsonBool(so, "enabled");
++        const alpha = try jsonF32(so, "alpha");
++        const rank = try jsonUsize(so, "rank");
++        if (rank > max_slot_rank) return error.InvalidSidecarRank;
++        const generation = try jsonU64(so, "generation");
++        const dir_str = try jsonString(so, "dir");
++        out.slots[i] = .{
++            .slot = slot_idx,
++            .enabled = enabled,
++            .alpha = alpha,
++            .rank = rank,
++            .generation = generation,
++            .dir = try gpa.dupe(u8, dir_str),
++        };
++        filled += 1;
++    }
++    return out;
++}
++
++pub fn parseCaptureCtl(gpa: std.mem.Allocator, json_text: []const u8) !CaptureCtl {
++    var parsed = try std.json.parseFromSlice(std.json.Value, gpa, json_text, .{});
++    defer parsed.deinit();
++    const root = switch (parsed.value) {
++        .object => |o| o,
++        else => return error.InvalidCaptureCtl,
++    };
++    const req_id = try jsonString(root, "req_id");
++    const tail_k: usize = if (root.get("tail_k")) |_| try jsonUsize(root, "tail_k") else 8;
++    return .{
++        .gpa = gpa,
++        .req_id = try gpa.dupe(u8, req_id),
++        .tail_k = if (tail_k == 0) 8 else @min(tail_k, 128),
++    };
++}
++
++pub const CaptureEntry = struct {
++    layer: u32,
++    site_id: u32,
++    rows_pooled: u32,
++    x_mean: []const f32,
++    y_mean: []const f32,
++};
++
++pub fn encodeTfcapBytes(
++    gpa: std.mem.Allocator,
++    rank: u32,
++    world: u32,
++    tail_k: u32,
++    entries: []const CaptureEntry,
++) ![]u8 {
++    var total: usize = 24;
++    for (entries) |e| total += 20 + (e.x_mean.len + e.y_mean.len) * 4;
++    const buf = try gpa.alloc(u8, total);
++    @memcpy(buf[0..8], tfcap_magic);
++    std.mem.writeInt(u32, buf[8..12], rank, .little);
++    std.mem.writeInt(u32, buf[12..16], world, .little);
++    std.mem.writeInt(u32, buf[16..20], @intCast(entries.len), .little);
++    std.mem.writeInt(u32, buf[20..24], tail_k, .little);
++    var off: usize = 24;
++    for (entries) |e| {
++        std.mem.writeInt(u32, buf[off..][0..4], e.layer, .little);
++        std.mem.writeInt(u32, buf[off + 4 ..][0..4], e.site_id, .little);
++        std.mem.writeInt(u32, buf[off + 8 ..][0..4], e.rows_pooled, .little);
++        std.mem.writeInt(u32, buf[off + 12 ..][0..4], @intCast(e.x_mean.len), .little);
++        std.mem.writeInt(u32, buf[off + 16 ..][0..4], @intCast(e.y_mean.len), .little);
++        off += 20;
++        const xb = std.mem.sliceAsBytes(e.x_mean);
++        @memcpy(buf[off..][0..xb.len], xb);
++        off += xb.len;
++        const yb = std.mem.sliceAsBytes(e.y_mean);
++        @memcpy(buf[off..][0..yb.len], yb);
++        off += yb.len;
++    }
++    return buf;
++}
++
++test "parse valid sidecar manifest and alpha text" {
++    const sample =
++        \\{
++        \\  "schema_version": "universal-sidecar/v1",
++        \\  "arch": "qwen4_moe",
++        \\  "dtype": "fp32",
++        \\  "default_alpha": 0.5,
++        \\  "max_rank": 2,
++        \\  "alignment": 256,
++        \\  "safetensors_file": "sidecar.safetensors",
++        \\  "alpha_file": "alpha.txt",
++        \\  "targets": [
++        \\    {"layer": 12, "site": "attn_out", "u_tensor": "u", "v_tensor": "v", "d_out": 2048, "d_in": 4096, "rank": 2}
++        \\  ]
++        \\}
++    ;
++    var m = try parseManifest(std.testing.allocator, sample);
++    defer m.deinit();
++    try std.testing.expectEqual(DType.f32, m.dtype);
++    try std.testing.expectApproxEqAbs(@as(f32, 0.5), m.default_alpha, 1e-6);
++    try std.testing.expectEqual(@as(usize, 2), m.rank_max);
++    try std.testing.expectApproxEqAbs(@as(f32, 0.25), try parseAlphaText("  0.25  "), 1e-7);
++    try std.testing.expectError(error.InvalidSidecarAlpha, parseAlphaText("nan"));
++}
++
++test "parse bank v2 manifest, capture ctl, and encode TFCAP01" {
++    const bank_json =
++        \\{
++        \\  "schema_version": "universal-sidecar-bank/v2",
++        \\  "slots": [
++        \\    {"slot": 0, "enabled": true, "alpha": 1.0, "rank": 2, "generation": 3, "dir": "slots/slot_0"},
++        \\    {"slot": 1, "enabled": false, "alpha": 0.0, "rank": 0, "generation": 0, "dir": ""},
++        \\    {"slot": 2, "enabled": false, "alpha": 0.0, "rank": 0, "generation": 0, "dir": ""},
++        \\    {"slot": 3, "enabled": false, "alpha": 0.0, "rank": 0, "generation": 0, "dir": ""}
++        \\  ]
++        \\}
++    ;
++    var bm = try parseBankManifest(std.testing.allocator, bank_json);
++    defer bm.deinit();
++    try std.testing.expect(bm.slots[0].enabled);
++    try std.testing.expectEqual(@as(u64, 3), bm.slots[0].generation);
++    try std.testing.expectEqualStrings("slots/slot_0", bm.slots[0].dir);
++
++    var ctl = try parseCaptureCtl(std.testing.allocator, "{\"req_id\":\"sw_1\",\"tail_k\":6}");
++    defer ctl.deinit();
++    try std.testing.expectEqualStrings("sw_1", ctl.req_id);
++    try std.testing.expectEqual(@as(usize, 6), ctl.tail_k);
++
++    const x = [_]f32{ 1.0, 2.0 };
++    const y = [_]f32{ 3.0, 4.0, 5.0 };
++    const bytes = try encodeTfcapBytes(std.testing.allocator, 0, 2, 6, &.{.{ .layer = 14, .site_id = 0, .rows_pooled = 6, .x_mean = &x, .y_mean = &y }});
++    defer std.testing.allocator.free(bytes);
++    try std.testing.expectEqualStrings(tfcap_magic, bytes[0..8]);
++    try std.testing.expectEqual(@as(usize, 24 + 20 + 20), bytes.len);
++}
++
++test "parse gated ramp-hinge manifest with tp2 thresholds" {
++    const gated_json =
++        \\{
++        \\  "schema_version": "universal-sidecar/v1",
++        \\  "arch": "deepseek_v4_flash",
++        \\  "dtype": "fp32",
++        \\  "default_alpha": 1.0,
++        \\  "max_rank": 2,
++        \\  "alignment": 256,
++        \\  "gate_mode": "ramp_hinge",
++        \\  "safetensors_file": "sidecar.safetensors",
++        \\  "alpha_file": "alpha.txt",
++        \\  "targets": [
++        \\    {
++        \\      "layer": 14,
++        \\      "site": "attn_out",
++        \\      "u_tensor": "u",
++        \\      "v_tensor": "v",
++        \\      "d_out": 5120,
++        \\      "d_in": 8192,
++        \\      "rank": 2,
++        \\      "gate_enabled": true,
++        \\      "g_tensor": "g",
++        \\      "gate_tau": [1.25, 1.5],
++        \\      "gate_tau_tp2": [[0.5, 0.7], [0.75, 0.8]]
++        \\    }
++        \\  ]
++        \\}
++    ;
++    var m = try parseManifest(std.testing.allocator, gated_json);
++    defer m.deinit();
++    try std.testing.expect(m.targets[0].gate_enabled);
++    try std.testing.expectEqualStrings("g", m.targets[0].g_tensor.?);
++    try std.testing.expectApproxEqAbs(@as(f32, 1.25), m.targets[0].gate_tau[0], 1e-6);
++    try std.testing.expectApproxEqAbs(@as(f32, 1.5), m.targets[0].gate_tau[1], 1e-6);
++    try std.testing.expect(m.targets[0].has_tau_tp2);
++    try std.testing.expectApproxEqAbs(@as(f32, 0.5), m.targets[0].gate_tau_tp2[0][0], 1e-6);
++    try std.testing.expectApproxEqAbs(@as(f32, 0.8), m.targets[0].gate_tau_tp2[1][1], 1e-6);
++}
+diff --git a/zig/src/platform/environment_dsv41_rules.zig b/zig/src/platform/environment_dsv41_rules.zig
+index 15dbdb13..7002e168 100644
+--- a/zig/src/platform/environment_dsv41_rules.zig
++++ b/zig/src/platform/environment_dsv41_rules.zig
+@@ -43,6 +43,8 @@ pub const rules = [_]Rule{
+     .{ .name = "TF_DSV41_DRAFT_BETA_TAIL", .scope = .dsv41, .kind = .real, .forms = "a finite tail (step>=1) proposal Markov-bias scale >= 0 (default TF_DSV41_DRAFT_BETA)" },
+     .{ .name = "TF_DSV41_DRAFT_TOPP", .scope = .dsv41, .kind = .real, .max = 1, .forms = "0 (use target top_p) or draft proposal nucleus in (0, 1]" },
+     .{ .name = "TF_DSV41_DSPARK_WIDTH", .scope = .dsv41, .kind = .u32, .min = 0, .max = 15, .forms = "0 (checkpoint default) or DSpark block width 1..dspark_block" },
++    .{ .name = "TF_DSV41_SIDECAR_PATH", .scope = .dsv41, .kind = .path, .forms = "a sidecar directory containing sidecar.json and sidecar.safetensors" },
++    .{ .name = "TF_DSV41_SIDECAR_ALPHA", .scope = .dsv41, .kind = .signed_real, .trim = " \t", .forms = "a finite float sidecar scale override" },
+     .{ .name = "TF_DSV41_DSPARK_NARROW", .scope = .dsv41, .kind = .u32, .min = 0, .max = 15, .forms = "0 (off) or adaptive narrow DSpark width 1..dspark_block-1" },
+     .{ .name = "TF_DSV41_DSPARK_W2", .scope = .dsv41, .kind = .flag, .forms = "0 or 1 (include W=2 FULL2 in S>=2 DSpark width portfolio; default 1)" },
+     .{ .name = "TF_DSV41_DSPARK_W1", .scope = .dsv41, .kind = .flag, .forms = "0 or 1 (include W=1 FULL1 challenger in S>=3 DSpark width portfolio; default 0)" },

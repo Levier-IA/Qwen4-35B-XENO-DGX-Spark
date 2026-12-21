@@ -1,0 +1,184 @@
+//! Family startup kept separate from the request lifecycle.
+const std = @import("std");
+const cuda = @import("cuda");
+const prompt = @import("cuda_prompt.zig");
+const mtp = @import("cuda_mtp.zig");
+const ranks = @import("cuda_rank_engine.zig");
+const config = @import("cuda_config.zig");
+const Glue = @import("cuda_glue.zig").Glue;
+const images = @import("cuda_images.zig");
+pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cuda.Context, dir: []const u8, captured: ?[]const u8, o: F.Options) !F.Loaded {
+    try @import("env_validate.zig").startup();
+    if (o.vision) |v| try @import("qwen_vision").media.checkLimits(v);
+    // --vision on a checkpoint without a tower refuses by name (core's gate) before a stream or a weight loads
+    if (o.vision != null) _ = try @import("engine_api").visionGate(true, try @import("qwen_vision").Settings.read(gpa, io, dir) != null);
+    var load_cache = @import("core").checkpoint.cache.Load.begin(io, o.tp > 1);
+    defer load_cache.deinit();
+    const Cuda = F.Cuda;
+    const round_streams = 32;
+
+    if (o.context > prompt.max_tokens) return error.ContextOverWindow;
+    if (o.segments != 1) return error.UnsupportedOption;
+    if (o.tp != 1 and o.tp != 2 and o.tp != 4) return error.FlashNextRanksOverTwo;
+    if (o.rank >= o.tp) return error.BadRank;
+    // refused before the stream, the glue or a captured set loads: the largest pass, wider at --parallel 1 on one rank
+    const chunk = try @import("cuda_chunk.zig").soloRows(try prompt.chunkRows(), o.one_stream and o.tp == 1);
+    _ = try @import("cuda_modelopt_threads.zig").configured(); // TF_FLASHNEXT_LOAD_THREADS, refused before any load
+    const checked = try config.read(gpa, io, dir);
+    const mode = checked.mode;
+    if (captured != null and !@import("cuda_widths.zig").capturedServes(checked.widths)) {
+        std.log.err("flashnext: config.json's num_experts_per_tok is {d}; a captured kernel set routes top-10 only", .{checked.widths.top_k});
+        return error.FlashNextWidthsOnCapturedGlue;
+    }
+    if (o.tp != 1 and mode != .modelopt and mode != .tfq3) return error.FlashNextRanksNeedModelopt;
+    if (o.tp != 1 and captured != null) return error.FlashNextRanksOnCapturedGlue;
+    if (o.slide and (mode != .affine or o.tp != 1)) return error.UnsupportedLearningFormat;
+    if (o.slide and captured != null) return error.TrainingOnCapturedGlue;
+    const page_tokens = try @import("cuda_kv_lanes.zig").paging();
+    if (page_tokens > 0 and (o.slide or captured != null)) return error.FlashNextPagesUnsupported;
+    // Pending DeltaNet rows work on TP1, TP2, and TP4 via per-head (_h8/_h4) log kernels.
+    const Draft = @import("cuda_mtp_draft.zig").Draft;
+    const late_fits = true;
+    if (Draft.lateWanted() == true and !late_fits) return error.FlashNextKeepLateUnsupported;
+    const heads_mod = @import("cuda_heads.zig");
+    heads_mod.kv8 = o.kv8;
+    heads_mod.pooled_fp8 = o.kv8 and (@import("sys").environment.read(bool, "TF_FLASHNEXT_POOLED_FP8", true) catch true);
+    Draft.late_on = (Draft.lateWanted() orelse true) and late_fits;
+    const driver: *cuda.Driver = @constCast(ctx.d);
+    const own = try gpa.create(Cuda);
+    errdefer gpa.destroy(own);
+    own.* = .{ .gpa = gpa, .context = o.context, .engine = undefined, .glue = undefined, .stream = undefined, .logits = undefined, .device = ctx.device, .io = io };
+    // fixed-size lane buffers reused across streams (cuda_lane_parts.zig; TF_FLASHNEXT_LANE_PARTS=0: allocate each)
+    own.parts.on = try @import("sys").environment.read(bool, "TF_FLASHNEXT_LANE_PARTS", true);
+    own.stream = try cuda.Stream.init(driver, true);
+    errdefer own.stream.deinit();
+    own.glue = try Glue.loadWith(driver, o.kv8);
+    errdefer own.glue.deinit();
+    // a captured set replaces our glue, for comparison, when it holds every entry point this engine launches
+    if (captured) |kernels| own.set = try F.comparison(gpa, io, driver, ctx, kernels, o.drafts);
+    errdefer if (own.set) |*x| x.deinit();
+    if (o.tp > 1) {
+        var id = try ranks.identityWorld(gpa, io, dir, o.context, chunk, o.tp, o.kv8);
+        id.mtp = @intFromBool(o.drafts);
+        if (o.vision) |v| {
+            try @import("qwen_vision").media.checkLimits(v);
+            id.image_tokens = v.image_tokens;
+            id.max_images = v.max_images;
+        }
+        own.ranks = try ranks.Session.initWorld(gpa, io, o.master orelse "127.0.0.1", o.master_port, o.tp, o.rank, id, ranks.linkWait());
+    }
+    errdefer if (own.ranks) |r| {
+        r.poison();
+        r.deinit();
+    };
+    own.engine = try prompt.Engine.initRank(gpa, io, driver, &own.stream, dir, o.tp, o.rank);
+    errdefer own.engine.deinit();
+    if (o.slide and own.engine.loop_adapter != null) return error.UnsupportedLoopOption;
+    own.engine.chunk = chunk;
+    if (own.ranks) |r| {
+        r.engine = own.engine;
+        r.kv = &own.kv;
+        own.engine.collective = &r.collective;
+        try r.afterLoad(io, ctx, own.stream);
+    }
+    const e = own.engine;
+    if (e.chunk != e.busy_chunk) std.log.info("flashnext: prompt passes of {d} rows, {d} while another stream decodes", .{ e.chunk, e.busy_chunk });
+    if (o.vision) |limits| {
+        if (own.set != null) return error.VisionCapturedSetUnsupported;
+        own.vision = try images.Vision.load(gpa, io, driver, own.stream, dir, limits, o.rank, own.glue.f.prep_media, own.glue.f.pool_media, own.glue.f.prep_media_paged, own.glue.f.pool_media_paged);
+        own.engine.image_factory = own.vision;
+    }
+    errdefer if (own.vision) |v| v.deinit();
+    // the pass's scratch for a full chunk, once for the engine (every prompt, window, round and head pass)
+    const s_init = try own.engine.reserve(@max(@min(o.context, own.engine.chunk), if (o.slide) @as(usize, @import("cuda_train.zig").pack_rows) else 0));
+    if (own.ranks) |r| {
+        const wt_ = @import("cuda_prompt_wt.zig");
+        r.collective.registerBuffer(s_init.branch, s_init.cap * wt_.dims * 2);
+        if (s_init.head_local != 0 and s_init.head_rows > 0) r.collective.registerBuffer(s_init.head_local, s_init.head_rows * prompt.vocabulary);
+        r.collective.registerBuffer(s_init.y, (s_init.cap * s_init.slots + s_init.slots) * wt_.dims * 4);
+        r.collective.initIpc(driver, own.engine.batch_k.batch);
+    }
+    // the MTP head unless --no-drafts (TF_FLASHNEXT_DRAFTS and _CONFIDENCE: the chain's rule, 6 and -0.4)
+    if (o.drafts and (o.tp == 1 or o.rank == 0)) {
+        own.head = try mtp.Head.init(gpa, io, driver, &own.stream, dir, e.widths);
+        const drafts = try @import("sys").environment.read(usize, "TF_FLASHNEXT_DRAFTS", mtp.default_depth);
+        own.depth = @max(1, @min(mtp.max_chain, drafts));
+        const greedy = try @import("sys").environment.read(usize, "TF_FLASHNEXT_DRAFTS_GREEDY", mtp.default_depth_greedy);
+        own.depth_greedy = @max(1, @min(mtp.max_chain, greedy));
+        own.confidence = try @import("sys").environment.read(f64, "TF_FLASHNEXT_CONFIDENCE", mtp.default_confidence);
+    }
+    errdefer if (own.head) |h| h.deinit();
+    // TF_FLASHNEXT_WINDOW_CHECK=1: the boot self-check measures the copied rows against their one-token steps
+    const check = try @import("sys").environment.read(bool, "TF_FLASHNEXT_WINDOW_CHECK", false);
+    const runs = check and own.head != null and o.drafts and o.tp == 1;
+    mtp.sizeWindow(runs); // every window buffer from here on, the check's first: the shipped rows unless it runs
+    var proved: ?usize = null;
+    if (runs) {
+        const tri = own.tri();
+        proved = @import("cuda_mtp_check.zig").probeServed(@TypeOf(tri), gpa, driver, &own.stream, tri, own.engine, own.head.?) catch |err| blk: {
+            std.log.warn("flashnext: the window self-check did not run ({s}); copy windows stay at {d} rows", .{ @errorName(err), mtp.base_rows });
+            break :blk null;
+        };
+    }
+    mtp.serveWindow(check, proved);
+    if (mtp.window() > mtp.base_rows) std.log.info("flashnext: serving {d}-row copy windows after the self-check", .{mtp.window()});
+    @import("cuda_prompt_wt.zig").dropPageCache(gpa, io, dir, e.ngram.files.items);
+    const window = @min(o.context + mtp.bufferRows(), prompt.max_tokens);
+    // and an attention block's block scores at the window (64 MiB at 262,144 tokens)
+    _ = try own.engine.reserveScores(window, @min(o.context, own.engine.chunk));
+    // a shared round's or a shared verify's scores: up to a drafting round's rows (facts' batch_rows)
+    own.logits = try cuda.DeviceBuffer.alloc(driver, @max(round_streams, mtp.round_rows) * prompt.vocabulary * 2);
+    errdefer own.logits.free();
+    own.lanes = .empty;
+    own.next = 0;
+    if (o.slide) own.lay = try @import("cuda_slide.zig").layoutOf(gpa, io, dir);
+    const own_seq_bytes = try prompt.seqBytesPaged(window, try @import("cuda_pages.zig").pageTest(), own.engine.heads);
+    var stream_bytes = own_seq_bytes;
+    if (own.head) |h| {
+        stream_bytes += mtp.Draft.bytes(window, h.ids.len, own.engine.chunk, own.engine.heads);
+    } else if (o.drafts and o.tp > 1) stream_bytes += mtp.Draft.bytes(window, 1, own.engine.chunk, own.engine.heads);
+    if (o.vision) |v| stream_bytes += @as(usize, v.image_tokens) * @import("cuda_prompt_wt.zig").dims * 2 + 16 * o.context;
+    if (page_tokens > 0) {
+        const kvl = @import("cuda_kv_lanes.zig");
+        // Keep identical kv.Layout across all TP ranks (all ranks plan the same pool lanes & pages).
+        const draft_n: usize = if (own.head) |h| h.ids.len else if (o.drafts and o.tp > 1) 79591 else 0;
+        own.kv.head = if (draft_n > 0) .{ .draft_n = draft_n, .rows = own.engine.chunk } else null;
+        const head_bytes = if (own.head) |h| mtp.Draft.bytes(window, h.ids.len, own.engine.chunk, own.engine.heads) else if (o.drafts and o.tp > 1) mtp.Draft.bytes(window, 1, own.engine.chunk, own.engine.heads) else 0;
+        own.kv.layout = kvl.layoutOf(o.context, page_tokens, own.kv.head, stream_bytes - own_seq_bytes - head_bytes, own.engine.heads);
+    }
+    if (own.ranks) |r| try load_cache.finishAfter(.{ r, std.math.maxInt(u64) }, ranks.Session.room) else load_cache.finish();
+    // the weights are in: the n-gram table into the page cache behind them, so the first prompt finds its rows in RAM
+    own.engine.ngram.warm();
+    var facts = own.facts();
+    if (own.head != null) facts.draft_kv = .{ .bytes = 2 * @import("cuda_seq_bytes.zig").kvBytes(window, .full), .dtype = if (o.kv8) .fp8 else .bf16, .scope = .stream_limit };
+    return .{
+        .layout = own.kv.layout,
+        .vision = own.vision,
+        .backend = own.backend(),
+        .facts = facts,
+        .rows = if (own.head != null) @intCast(mtp.window()) else 2,
+        .prompt_rows = @intCast(own.engine.chunk),
+        .stream_bytes = stream_bytes,
+        .ctx = own,
+        .deinit = F.release,
+        .learns = if (o.slide) own else null,
+        .learn_bytes = if (o.slide) @import("cuda_train.zig").memory() else 0,
+        .target = own,
+        .own_glue = own.set == null,
+        .follow = if (o.rank != 0) F.follow else null,
+    };
+}
+
+/// A captured set must provide every launch before it can replace the owned glue.
+pub fn comparison(gpa: std.mem.Allocator, io: std.Io, driver: *cuda.Driver, ctx: *const cuda.Context, dir: []const u8, drafts: bool, entries: []const []const u8, head_entries: []const []const u8) !?cuda.aot.Set {
+    var set = try cuda.aot.Set.load(gpa, io, driver, ctx.device, dir);
+    const holds = for (entries) |name| {
+        if (!set.has(name)) break false;
+    } else for (head_entries) |name| {
+        if (drafts and !set.has(name)) break false;
+    } else true;
+    if (holds) return set;
+    set.deinit();
+    std.log.info("flashnext: the captured set at {s} lacks Flash Next's kernels; its own glue runs", .{dir});
+    return null;
+}

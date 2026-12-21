@@ -1,0 +1,23 @@
+Qwen4-35B-XENO-DGX-Spark
+Copyright 2026 Levier-IA
+
+This repository builds on and includes modified source code from:
+- TensorFold (https://github.com/ashhart/TensorFold), Apache License 2.0,
+  Copyright 2026 TensorFold contributors (see TensorFold/NOTICE and TensorFold/LICENSES/).
+- MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark (https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark),
+  Apache License 2.0, Copyright 2026 MiaAI-Lab.
+- DFlash2 FlashNext CUDA adaptation patches adapted from
+  keys-TF-Qwen4-35B-NVFP4-DFlash2-DGX-Spark
+  (https://github.com/drowzeys/keys-TF-Qwen4-35B-NVFP4-DFlash2-DGX-Spark),
+  Apache License 2.0.
+- XENO lossless BF16/FP codec and XNT1 container format by bahira/xeno
+  (https://github.com/bahira/xeno), Apache License 2.0.
+- Model architecture and base weights: Qwen/Qwen4-35B-A3B
+  (https://huggingface.co/Qwen/Qwen4-35B-A3B), Apache License 2.0.
+- XNT1 mode-1 repack reference: ichibanm/Qwen4-35B-A3B-XENO
+  (https://huggingface.co/ichibanm/Qwen4-35B-A3B-XENO).
+- Optional Looped-Qwen4 recurrent-depth bridges from Looped-Qwen4-35B-A3B by
+  Jason Titus (https://huggingface.co/sliderforthewin/Looped-Qwen4-35B-A3B, MIT).
+
+No model weights, sidecar checkpoints, or private adapter banks are
+distributed in this repository.

@@ -1,0 +1,447 @@
+{
+  "generated_at": "2026-12-22T00:44:09",
+  "image": "tensorfold:levier-xeno-v1",
+  "model_dir": "<MODELS_DIR>/Qwen4-35B-A3B-XENO-xnt-mode3",
+  "context": 524288,
+  "parallel": 8,
+  "memory_reserve_gib": 2,
+  "dflash": 0,
+  "decode_graph": 1,
+  "zero_safetensors_verified": true,
+  "xnt_shards_count": 33,
+  "xnt_total_bytes": 75451673985,
+  "image_id": "sha256:48499a8f90f485f46f61174446bd28371ff23d33d01daf727b0176c920554f83",
+  "mem_before_swap": "total        used        free      shared  buff/cache   available\nMem:           121Gi        53Gi        11Gi        82Mi        58Gi        68Gi\nSwap:             0B          0B          0B",
+  "mem_after_stop": "total        used        free      shared  buff/cache   available\nMem:           121Gi       8.1Gi        57Gi        12Mi        58Gi       113Gi\nSwap:             0B          0B          0B",
+  "docker_cmd": [
+    "docker",
+    "run",
+    "-d",
+    "--name",
+    "qwen4-35b-a3b-fp8",
+    "--restart",
+    "unless-stopped",
+    "--gpus",
+    "all",
+    "--network",
+    "host",
+    "-v",
+    "<MODELS_DIR>/Qwen4-35B-A3B-XENO-xnt-mode3:/model:ro",
+    "-v",
+    "<HF_CACHE>:/huggingface:ro",
+    "-v",
+    "<CERT_DIR>/sidecar_bank:/sidecar:ro",
+    "-e",
+    "HF_HOME=/huggingface",
+    "-e",
+    "TENSORFOLD_MEMORY_RESERVE_GIB=2",
+    "-e",
+    "TENSORFOLD_PREFILL_SHARE=0.68",
+    "-e",
+    "TF_FLASHNEXT_WARM_AHEAD=1",
+    "-e",
+    "TF_FLASHNEXT_GDN_CHAIN_TPR=0",
+    "-e",
+    "TF_FLASHNEXT_CHUNK=4352",
+    "-e",
+    "TF_FLASHNEXT_KV_PAGES=256",
+    "-e",
+    "TF_FLASHNEXT_DENSE_FP8=1",
+    "-e",
+    "TF_FLASHNEXT_POOLED_FP8=1",
+    "-e",
+    "TF_FLASHNEXT_DRAFTS=6",
+    "-e",
+    "TF_FLASHNEXT_DRAFTS_GREEDY=8",
+    "-e",
+    "TF_FLASHNEXT_WINDOW_GRAPH_PARITY=1",
+    "-e",
+    "TF_FLASHNEXT_FUSED_SPLIT=1",
+    "-e",
+    "TF_FLASHNEXT_MOE_DECODE_FP8=1",
+    "-e",
+    "TF_FLASHNEXT_ATTN_LANES=1",
+    "-e",
+    "TF_FLASHNEXT_HEAD_FP8=1",
+    "-e",
+    "TF_QMMF_HALF_BN=1",
+    "-e",
+    "TF_FLASHNEXT_KV_PAGES_ALL=0",
+    "-e",
+    "TF_FLASHNEXT_DECODE_GRAPH=1",
+    "-e",
+    "TF_FLASHNEXT_HC_FP8=1",
+    "-e",
+    "TF_FLASHNEXT_PREFILL_MTP_LEAN=1",
+    "-e",
+    "TF_FLASHNEXT_CONFIDENCE=-0.35",
+    "-e",
+    "TF_FLASHNEXT_GRAPH_TAIL=1",
+    "-e",
+    "TF_FLASHNEXT_GATHER_EARLY=1",
+    "-e",
+    "TF_FLASHNEXT_SIDECAR_PATH=/sidecar",
+    "-e",
+    "TF_FLASHNEXT_SIDECAR_ALPHA=0.0",
+    "tensorfold:levier-xeno-v1",
+    "serve",
+    "/model",
+    "--name",
+    "Qwen4-35B-A3B-XENO",
+    "--host",
+    "0.0.0.0",
+    "--port",
+    "8888",
+    "--context",
+    "524288",
+    "--kv-cache",
+    "fp8",
+    "--parallel",
+    "8",
+    "--max-tokens",
+    "8192",
+    "--temperature",
+    "0.6",
+    "--top-p",
+    "0.95",
+    "--top-k",
+    "20",
+    "--backend",
+    "cuda",
+    "--prompt-cache-gib",
+    "8",
+    "--thinking",
+    "--vision",
+    "--vision-max-images",
+    "50"
+  ],
+  "container_id": "f024a53c6d2756d7ea451304366d5951bb7132e43d203e0316452dbef883c715",
+  "cold_boot_wall_s": 40.77,
+  "models_resp": {
+    "object": "list",
+    "data": [
+      {
+        "id": "Qwen4-35B-A3B-XENO",
+        "object": "model",
+        "created": 1797893093,
+        "owned_by": "tensorfold",
+        "capabilities": {
+          "text_generation": true,
+          "context_fitted": false,
+          "call_gates": false,
+          "loop_guard": true,
+          "thinking_budget": true,
+          "reasoning": true,
+          "reasoning_optional": false,
+          "answer_limit": true,
+          "structures": true,
+          "logprobs": false,
+          "penalties": false,
+          "prompt_logprobs": false,
+          "prompt_cache": true,
+          "cache_salt": true,
+          "warm_turns": true,
+          "plain_only": false,
+          "decides": false,
+          "pictures": false,
+          "greedy_only": false,
+          "slide_conversations": false,
+          "folded_memory": false,
+          "pocket_usage": false,
+          "vision": true,
+          "speech": false,
+          "embeddings": false,
+          "readouts": false,
+          "rerank": false,
+          "thinking_switch": true,
+          "thinking_applicable": true,
+          "limits": {
+            "max_images_per_request": 50,
+            "max_videos_per_request": null,
+            "context_window": 524288,
+            "max_output_tokens": 524287,
+            "default_output_tokens": 8192,
+            "tools": true,
+            "tool_choice_required": true
+          }
+        },
+        "context_length": 524288,
+        "max_model_len": 524288,
+        "reasoning": {
+          "default_enabled": true,
+          "supported_efforts": [
+            "xhigh",
+            "high",
+            "low",
+            "none"
+          ]
+        },
+        "input_types": [
+          "text",
+          "image"
+        ]
+      }
+    ]
+  },
+  "startup_logs": "[tensorfold] chat template: the checkpoint's\n[tensorfold] warning: non-loopback server has no API key; requests are open\n[tensorfold] open-file limit raised: soft 1024 -> 524288\n[tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 37.84 GiB; 8 streams at once, the engine's own at a 524288-token window (7.69 GiB, in the model's), 7 more taking 8717 pages of 256 rows (31.55 GiB) as they need them, 24 MiB fixed each, of 47.4 GiB left after a 2.0 GiB reserve; prompts in passes of up to 4352 rows, a 8.0 GiB prompt cache; own glue kernels\n[tensorfold] profile: stable; registered overrides: TF_FLASHNEXT_KV_PAGES=256 (experimental, env)\n[tensorfold] serving Qwen4-35B-A3B-XENO at http://0.0.0.0:8888/v1 (sampling: temperature 0.6, top_k 20, top_p 0.95; drafts: MTP + copies, draft KV 570460160 bytes, fp8, per stream at maximum context; context: 524288; loaded in 40.3s)\n[tensorfold] request limits: images 50 per request, videos none; context 524288 tokens; reply at most 524287 tokens (8192 without max_tokens); tools accepted, tool_choice \"required\" too\n[tensorfold] thinking on (the chat template's default): replies reason in reasoning_content before the answer in content, and max_tokens counts both. --no-thinking turns it off; a request can send chat_template_kwargs {\"enable_thinking\": false}\n[tensorfold] 127.0.0.1 \"GET /v1/models HTTP/1.1\" 200 -\n\ninfo: flashnext: opened shard model-00033-of-00033.safetensors in 881.6 ms (xnt=true)\ninfo: flashnext: TF_FLASHNEXT_FUSED_SPLIT=1: split-K lane calls of 2048 columns or more run on the fused form\ninfo: flashnext: opened shard model-00011-of-00033.safetensors in 15.2 ms (xnt=true)\ninfo: flashnext: opened shard model-00031-of-00033.safetensors in 275.1 ms (xnt=true)\ninfo: flashnext: opened shard model-00033-of-00033.safetensors in 633.9 ms (xnt=true)\ninfo: flashnext: opened shard model-00032-of-00033.safetensors in 1972.3 ms (xnt=true)\ninfo: flashnext: opened shard model-00030-of-00033.safetensors in 10.8 ms (xnt=true)\ninfo: flashnext: opened shard model-00012-of-00033.safetensors in 10.3 ms (xnt=true)\ninfo: flashnext: loaded fused CUDA XNT1 expert loader from /opt/tensorfold/native/bin/../lib/libxeno_xnt_cuda.so\ninfo: flashnext: rank 1/1 loaded layer 1/40\ninfo: flashnext: rank 1/1 loaded layer 2/40\ninfo: flashnext: rank 1/1 loaded layer 3/40\ninfo: flashnext: opened shard model-00013-of-00033.safetensors in 1.6 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 4/40\ninfo: flashnext: rank 1/1 loaded layer 5/40\ninfo: flashnext: opened shard model-00014-of-00033.safetensors in 11.3 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 6/40\ninfo: flashnext: rank 1/1 loaded layer 7/40\ninfo: flashnext: opened shard model-00015-of-00033.safetensors in 10.4 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 8/40\ninfo: flashnext: rank 1/1 loaded layer 9/40\ninfo: flashnext: opened shard model-00016-of-00033.safetensors in 10.9 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 10/40\ninfo: flashnext: rank 1/1 loaded layer 11/40\ninfo: flashnext: opened shard model-00017-of-00033.safetensors in 11.3 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 12/40\ninfo: flashnext: rank 1/1 loaded layer 13/40\ninfo: flashnext: opened shard model-00018-of-00033.safetensors in 10.9 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 14/40\ninfo: flashnext: rank 1/1 loaded layer 15/40\ninfo: flashnext: opened shard model-00019-of-00033.safetensors in 26.6 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 16/40\ninfo: flashnext: rank 1/1 loaded layer 17/40\ninfo: flashnext: opened shard model-00020-of-00033.safetensors in 14.6 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 18/40\ninfo: flashnext: rank 1/1 loaded layer 19/40\ninfo: flashnext: opened shard model-00021-of-00033.safetensors in 5.4 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 20/40\ninfo: flashnext: rank 1/1 loaded layer 21/40\ninfo: flashnext: opened shard model-00022-of-00033.safetensors in 29.5 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 22/40\ninfo: flashnext: rank 1/1 loaded layer 23/40\ninfo: flashnext: opened shard model-00023-of-00033.safetensors in 10.8 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 24/40\ninfo: flashnext: rank 1/1 loaded layer 25/40\ninfo: flashnext: opened shard model-00024-of-00033.safetensors in 10.8 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 26/40\ninfo: flashnext: rank 1/1 loaded layer 27/40\ninfo: flashnext: opened shard model-00025-of-00033.safetensors in 12.6 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 28/40\ninfo: flashnext: rank 1/1 loaded layer 29/40\ninfo: flashnext: opened shard model-00026-of-00033.safetensors in 0.3 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 30/40\ninfo: flashnext: rank 1/1 loaded layer 31/40\ninfo: flashnext: opened shard model-00027-of-00033.safetensors in 83.0 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 32/40\ninfo: flashnext: rank 1/1 loaded layer 33/40\ninfo: flashnext: opened shard model-00028-of-00033.safetensors in 15.5 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 34/40\ninfo: flashnext: rank 1/1 loaded layer 35/40\ninfo: flashnext: opened shard model-00029-of-00033.safetensors in 11.4 ms (xnt=true)\ninfo: flashnext: rank 1/1 loaded layer 36/40\ninfo: flashnext: rank 1/1 loaded layer 37/40\ninfo: flashnext: rank 1/1 loaded layer 38/40\ninfo: flashnext: rank 1/1 loaded layer 39/40\ninfo: flashnext: rank 1/1 loaded layer 40/40\ninfo: flashnext sidecar: loaded slot 0 gen=1 rank=1 dir=slots/slot_0\ninfo: flashnext sidecar: pre-allocated 40 layers x rank 8 (4-slot bank v2) from /sidecar\ninfo: flashnext: opened shard model-00011-of-00033.safetensors in 16.3 ms (xnt=true)\ninfo: flashnext: opened shard model-00031-of-00033.safetensors in 471.3 ms (xnt=true)\ninfo: flashnext: opened shard model-00033-of-00033.safetensors in 922.4 ms (xnt=true)\ninfo: flashnext: opened shard model-00032-of-00033.safetensors in 2015.8 ms (xnt=true)\ninfo: flashnext: opened shard model-00030-of-00033.safetensors in 10.6 ms (xnt=true)\ninfo: KV page groups: one page 3.71 MiB, 256 rows of the full group; full: layers not named, 14.82 KiB a token, 256 rows a page, 0 B padding (0.0 %); state run, in the pool: 263.66 MiB on 72 pages, 3.18 MiB padding (1.2 %)",
+  "log_loaded_s": 40.3,
+  "mem_after_load": "total        used        free      shared  buff/cache   available\nMem:           121Gi        49Gi       8.5Gi        75Mi        66Gi        72Gi\nSwap:             0B          0B          0B",
+  "nvidia_smi_after_load": "Tue Dec 22 00:44:53 2026       \n+-----------------------------------------------------------------------------------------+\n| NVIDIA-SMI 580.178.04             Driver Version: 580.178.04     CUDA Version: 13.0     |\n+-----------------------------------------+------------------------+----------------------+\n| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |\n| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |\n|                                         |                        |               MIG M. |\n|=========================================+========================+======================|\n|   0  NVIDIA GB10                    On  |   0000000F:01:00.0 Off |                  N/A |\n| N/A   58C    P0              8W /  N/A  | Not Supported          |      2%      Default |\n|                                         |                        |                  N/A |\n+-----------------------------------------+------------------------+----------------------+\n\n+-----------------------------------------------------------------------------------------+\n| Processes:                                                                              |\n|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |\n|        ID   ID                                                               Usage      |\n|=========================================================================================|\n|    0   N/A  N/A          799715      C   tensorfold-native                     41541MiB |\n|    0   N/A  N/A         2015658      G   /usr/lib/xorg/Xorg                       43MiB |\n|    0   N/A  N/A         2015699      G   /usr/bin/gnome-shell                     16MiB |\n+-----------------------------------------------------------------------------------------+",
+  "mem_m_total": 124607,
+  "mem_m_used": 50233,
+  "mem_m_free": 8654,
+  "mem_m_shared": 75,
+  "mem_m_buff_cache": 67607,
+  "mem_m_available": 74374,
+  "quality_check": {
+    "rc": 1,
+    "stdout": "[PASS] math_1: I need to calculate Maya's total cost step by step.  **Apples:** 7 \u00d7 $1.25 = $8.75  **Oranges:** 12 \n[FAIL] math_2: ## Step-by-Step Solution  **Step 1: Compute 37 \u00d7 43**  37 \u00d7 43 = 37 \u00d7 40 + 37 \u00d7 3 = 1,480 + 111 = **\n[PASS] logic_1: **Diana** is the second tallest.  Here's the reasoning:  1. From the statements, we can build this h\n[PASS] json_1: {   \"person\": \"Dr. Elena Rostova\",   \"city\": \"Zurich\",   \"year\": 2019 }\n[PASS] code_dijkstra\n[PASS] code_lru\n[PASS] cs_qa: # Time Complexity of Floyd's Bottom-Up Heap Construction: **O(n)**  ## The Algorithm  Floyd's algori\n\nQUALITY SCORE: 6/7\n",
+    "stderr": ""
+  },
+  "hard_quality_eval": {
+    "rc": 0,
+    "stdout": "[PASS] math/math_mod (want 9)\n[PASS] math/math_comb (want 60)\n[PASS] math/math_prob (want 5/18)\n[PASS] math/math_alg (want 5)\n[PASS] math/math_rate (want 5)\n[PASS] math/math_seq (want 9368)\n[FAIL] code/code_expr ERR: AssertionError\n[PASS] code/code_trie \n[PASS] code/code_intervals \n[PASS] code/code_bellman \n[PASS] code/code_median \n[PASS] logic/knights_knaves \n[PASS] logic/schedule_puzzle \n[PASS] logic/syllogism \n[PASS] struct/nested_json \n[PASS] struct/constraint_3R (sents=3)\n[PASS] struct/sql_dense_rank \n[PASS] longctx/multi_needle_8k \n[PASS] prose_sampled/prose_story (words=220, dist2=0.983, dist3=1.000)\n[PASS] prose_sampled/prose_essay (words=225, dist2=0.970, dist3=0.996)\n[PASS] prose_sampled/prose_dialogue (words=186, dist2=0.957, dist3=0.995)\n\n=== SUMMARY: run TOTAL=20/21 ===\n  math: 6/6\n  code: 4/5\n  logic: 3/3\n  struct: 3/3\n  longctx: 1/1\n  prose_sampled: 3/3\n  prose_sampled mean dist2=0.970, dist3=0.997\n",
+    "stderr": ""
+  },
+  "bench_openai_rc": 0,
+  "bench_openai_stdout": "warmup: 256 tok, TTFT=235.3ms\nconc  1 \u00b7  2 req \u00b7   73.96 tok/s \u00b7 TTFT    42.5 ms \u00b7 TPOT  13.41 ms \u00b7 0.29 req/s\nconc  2 \u00b7  4 req \u00b7  142.64 tok/s \u00b7 TTFT    61.6 ms \u00b7 TPOT  13.83 ms \u00b7 0.56 req/s\nconc  4 \u00b7  8 req \u00b7  256.84 tok/s \u00b7 TTFT   109.5 ms \u00b7 TPOT  15.21 ms \u00b7 1.00 req/s\nconc  8 \u00b7 16 req \u00b7  448.75 tok/s \u00b7 TTFT   191.5 ms \u00b7 TPOT  17.15 ms \u00b7 1.75 req/s\nwrote <CERT_DIR>/bench_openai_levier.json\n",
+  "bench_openai_stderr": "",
+  "bench_openai": {
+    "generated_at": "2026-12-22T00:46:40",
+    "host": {
+      "platform": "Linux-7.0.0-1019-nvidia-aarch64-with-glibc2.39",
+      "machine": "aarch64",
+      "python": "3.12.3"
+    },
+    "gpu": {},
+    "server": {
+      "base_url": "http://127.0.0.1:8888/v1",
+      "model": "Qwen4-35B-A3B-XENO",
+      "thinking": false
+    },
+    "config": {
+      "max_tokens": 256,
+      "prompt_chars": 2000
+    },
+    "levels": [
+      {
+        "concurrency": 1,
+        "requests": 2,
+        "wall_s": 6.922695308923721,
+        "output_tokens": 512,
+        "output_tok_s": 73.95963236169081,
+        "request_s": 0.2889048139128547,
+        "ttft_ms": {
+          "median": 42.49903804156929,
+          "p90": 44.03683403506875
+        },
+        "tpot_ms": {
+          "median": 13.405530823522485
+        },
+        "gpu_mem_before_mib": null,
+        "gpu_mem_after_mib": null
+      },
+      {
+        "concurrency": 2,
+        "requests": 4,
+        "wall_s": 7.1790202560368925,
+        "output_tokens": 1024,
+        "output_tok_s": 142.63784799031743,
+        "request_s": 0.5571790937121774,
+        "ttft_ms": {
+          "median": 61.556470929645,
+          "p90": 82.04675000160933
+        },
+        "tpot_ms": {
+          "median": 13.833959148648905
+        },
+        "gpu_mem_before_mib": null,
+        "gpu_mem_after_mib": null
+      },
+      {
+        "concurrency": 4,
+        "requests": 8,
+        "wall_s": 7.9736953128594905,
+        "output_tokens": 2048,
+        "output_tok_s": 256.8445268653682,
+        "request_s": 1.0032989330678446,
+        "ttft_ms": {
+          "median": 109.50847913045436,
+          "p90": 164.81387615203857
+        },
+        "tpot_ms": {
+          "median": 15.209702591813517
+        },
+        "gpu_mem_before_mib": null,
+        "gpu_mem_after_mib": null
+      },
+      {
+        "concurrency": 8,
+        "requests": 16,
+        "wall_s": 9.127670431975275,
+        "output_tokens": 4096,
+        "output_tok_s": 448.7453869556073,
+        "request_s": 1.752911667795341,
+        "ttft_ms": {
+          "median": 191.45647599361837,
+          "p90": 329.9715251196176
+        },
+        "tpot_ms": {
+          "median": 17.15416790433593
+        },
+        "gpu_mem_before_mib": null,
+        "gpu_mem_after_mib": null
+      }
+    ]
+  },
+  "french_chat_test": {
+    "content": "Le format BF16 compress\u00e9 sans perte est particuli\u00e8rement utile sur DGX Spark GB10 car il r\u00e9duit significativement l'empreinte m\u00e9moire des poids et des activations sans aucune d\u00e9gradation de la pr\u00e9cision num\u00e9rique, ce qui permet de charger des mod\u00e8les plus grands ou d'augmenter les batchs sur cette architecture embarqu\u00e9e. La compression sans perte exploite la redondance inh\u00e9rente aux distributions de valeurs BF16 \u2014 notamment la concentration des exponentielles autour de z\u00e9ro \u2014 pour diminuer le volume de donn\u00e9es transf\u00e9r\u00e9es entre la m\u00e9moire et le compute, acc\u00e9l\u00e9rant ainsi les inf\u00e9rences et les entra\u00eenements sur ce syst\u00e8me compact. Enfin, sur DGX Spark GB10, o\u00f9 les ressources m\u00e9moire et la bande passante sont contraintes par le facteur de forme, ce format offre le meilleur compromis entre efficacit\u00e9 de stockage, vitesse de calcul et fid\u00e9lit\u00e9 num\u00e9rique, sans n\u00e9cessiter de recalibrage ni de gestion de sch\u00e9mas de quantification complexes.",
+    "usage": {
+      "prompt_tokens": 51,
+      "completion_tokens": 199,
+      "total_tokens": 250,
+      "prompt_tokens_details": {
+        "cached_tokens": 15
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      }
+    },
+    "elapsed_s": 3.8649
+  },
+  "startup_logs_timestamped": "2026-12-21T22:44:52.871726490Z [tensorfold] chat template: the checkpoint's\n2026-12-21T22:44:52.872474412Z [tensorfold] warning: non-loopback server has no API key; requests are open\n2026-12-21T22:44:52.874952421Z [tensorfold] open-file limit raised: soft 1024 -> 524288\n2026-12-21T22:44:52.876412073Z [tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 37.84 GiB; 8 streams at once, the engine's own at a 524288-token window (7.69 GiB, in the model's), 7 more taking 8717 pages of 256 rows (31.55 GiB) as they need them, 24 MiB fixed each, of 47.4 GiB left after a 2.0 GiB reserve; prompts in passes of up to 4352 rows, a 8.0 GiB prompt cache; own glue kernels\n2026-12-21T22:44:52.876436361Z [tensorfold] profile: stable; registered overrides: TF_FLASHNEXT_KV_PAGES=256 (experimental, env)\n2026-12-21T22:44:52.876665802Z [tensorfold] serving Qwen4-35B-A3B-XENO at http://0.0.0.0:8888/v1 (sampling: temperature 0.6, top_k 20, top_p 0.95; drafts: MTP + copies, draft KV 570460160 bytes, fp8, per stream at maximum context; context: 524288; loaded in 40.3s)\n2026-12-21T22:44:52.876693034Z [tensorfold] request limits: images 50 per request, videos none; context 524288 tokens; reply at most 524287 tokens (8192 without max_tokens); tools accepted, tool_choice \"required\" too\n2026-12-21T22:44:52.876696618Z [tensorfold] thinking on (the chat template's default): replies reason in reasoning_content before the answer in content, and max_tokens counts both. --no-thinking turns it off; a request can send chat_template_kwargs {\"enable_thinking\": false}\n2026-12-21T22:44:53.108279112Z [tensorfold] 127.0.0.1 \"GET /v1/models HTTP/1.1\" 200 -\n2026-12-21T22:44:54.374448176Z [tensorfold] done chatcmpl-33c56815c7366b86a7732926f24cb504 prompt=87 cached=0 thinking=False effort=none tokens=111 sha=c4cb43e7c7f1 finish=stop rounds=18 accepted=93/127 ttft=0.193 decode=0.979 elapsed=1.171 queued=0.000 tok/s=112.4 cache=cold at=0 lost=0\n2026-12-21T22:44:54.374474176Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:44:55.978612724Z [tensorfold] done chatcmpl-c1b8a6c147c69e086ca8c600473111b6 prompt=55 cached=15 thinking=False effort=none tokens=188 sha=b954ff9123b0 finish=stop rounds=28 accepted=160/214 ttft=0.089 decode=1.514 elapsed=1.603 queued=0.000 tok/s=123.5 cache=none\n2026-12-21T22:44:55.978641316Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:44:57.287228456Z [tensorfold] done chatcmpl-f298b0d7d59d247452177494ec89ac8e prompt=50 cached=15 thinking=False effort=none tokens=95 sha=bffe01f4c220 finish=stop rounds=26 accepted=68/119 ttft=0.085 decode=1.223 elapsed=1.308 queued=0.000 tok/s=76.9 cache=none\n2026-12-21T22:44:57.287260616Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:44:57.699099295Z [tensorfold] done chatcmpl-091a467db415b2dec9c9ad3cba7aafbe prompt=74 cached=15 thinking=False effort=none tokens=37 sha=6929f69d5f7c finish=stop rounds=6 accepted=33/39 ttft=0.109 decode=0.302 elapsed=0.411 queued=0.000 tok/s=119.3 cache=none\n2026-12-21T22:44:57.699124095Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:44:59.324923312Z [tensorfold] done chatcmpl-12a634f3b407aae002f1ff128469a199 prompt=83 cached=15 thinking=False effort=none tokens=179 sha=665ee24b4af9 finish=stop rounds=28 accepted=153/209 ttft=0.143 decode=1.482 elapsed=1.625 queued=0.000 tok/s=120.1 cache=none\n2026-12-21T22:44:59.324956384Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:00.571927919Z [tensorfold] done chatcmpl-b59b94ccca2d0330f715d64d034a40fe prompt=82 cached=15 thinking=False effort=none tokens=146 sha=0b774dd86969 finish=stop rounds=20 accepted=128/152 ttft=0.141 decode=1.087 elapsed=1.228 queued=0.000 tok/s=133.4 cache=none\n2026-12-21T22:45:00.571957200Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:03.470952854Z [tensorfold] done chatcmpl-b955529c9eac856a5b565220e5dfc8cd prompt=59 cached=15 thinking=False effort=none tokens=200 sha=9540ddcc1c90 finish=length rounds=62 accepted=137/293 ttft=0.101 decode=2.787 elapsed=2.888 queued=0.000 tok/s=71.4 cache=none\n2026-12-21T22:45:03.470980374Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:06.157165496Z [tensorfold] done chatcmpl-d19bce7d24dd0641b16767716f08ce25 prompt=46 cached=15 thinking=False effort=none tokens=285 sha=0cfd34c44009 finish=stop rounds=47 accepted=240/360 ttft=0.084 decode=2.537 elapsed=2.621 queued=0.000 tok/s=111.9 cache=none\n2026-12-21T22:45:06.157192648Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:11.183796717Z [tensorfold] done chatcmpl-08e1264d1d2bf2ebd25e2901b4d2439d prompt=54 cached=15 thinking=False effort=none tokens=450 sha=29e00f120268 finish=length rounds=101 accepted=349/591 ttft=0.091 decode=4.935 elapsed=5.026 queued=0.000 tok/s=91.0 cache=none\n2026-12-21T22:45:11.183831341Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:13.364771430Z [tensorfold] done chatcmpl-2157897279b3ff5a55cc0c668d0de8be prompt=53 cached=15 thinking=False effort=none tokens=253 sha=9395702aab8d finish=stop rounds=41 accepted=214/291 ttft=0.088 decode=2.092 elapsed=2.180 queued=0.000 tok/s=120.4 cache=none\n2026-12-21T22:45:13.364803014Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:14.926258425Z [tensorfold] done chatcmpl-41c12a9855db6022afd1a2ba5fef0b6d prompt=66 cached=15 thinking=False effort=none tokens=146 sha=393915f14b3c finish=stop rounds=27 accepted=118/227 ttft=0.089 decode=1.471 elapsed=1.560 queued=0.000 tok/s=98.6 cache=none\n2026-12-21T22:45:14.926290937Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:17.100449520Z [tensorfold] done chatcmpl-b0ce24dbc55a81895b525373d206f3f9 prompt=78 cached=15 thinking=False effort=none tokens=211 sha=29dcfe5d663c finish=stop rounds=39 accepted=174/272 ttft=0.104 decode=2.069 elapsed=2.173 queued=0.000 tok/s=101.5 cache=none\n2026-12-21T22:45:17.100503440Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:20.588634898Z [tensorfold] done chatcmpl-81a93273ac5feef2f08c6ced0960ca27 prompt=54 cached=15 thinking=False effort=none tokens=408 sha=5e7c7ab1f9f7 finish=stop rounds=66 accepted=341/498 ttft=0.084 decode=3.403 elapsed=3.487 queued=0.000 tok/s=119.6 cache=none\n2026-12-21T22:45:20.588668386Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:26.056324073Z [tensorfold] done chatcmpl-23f25c8cf2c045a5b389ec230f4e3443 prompt=87 cached=15 thinking=False effort=none tokens=593 sha=a332fcb5285f finish=stop rounds=101 accepted=494/804 ttft=0.132 decode=5.335 elapsed=5.467 queued=0.000 tok/s=111.0 cache=none\n2026-12-21T22:45:26.056353097Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:28.121319446Z [tensorfold] done chatcmpl-3c426fcde92291cd4473d06c7353e9de prompt=64 cached=15 thinking=False effort=none tokens=221 sha=a7ab6a9b9406 finish=stop rounds=38 accepted=185/266 ttft=0.102 decode=1.890 elapsed=1.993 queued=0.000 tok/s=116.4 cache=none\n2026-12-21T22:45:28.121353862Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:30.549081013Z [tensorfold] done chatcmpl-f1c09dac0a3fdb3cb1593d16ebc29ac8 prompt=101 cached=15 thinking=False effort=none tokens=287 sha=6f8878ba7591 finish=stop rounds=44 accepted=243/358 ttft=0.141 decode=2.269 elapsed=2.410 queued=0.000 tok/s=126.0 cache=none\n2026-12-21T22:45:30.549118869Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:31.942490901Z [tensorfold] done chatcmpl-81c260631261ddff1de91587a217613f prompt=110 cached=15 thinking=False effort=none tokens=162 sha=2b8bf9d4ca99 finish=stop rounds=23 accepted=141/193 ttft=0.151 decode=1.231 elapsed=1.382 queued=0.000 tok/s=130.7 cache=none\n2026-12-21T22:45:31.942522421Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:35.407026200Z [tensorfold] done chatcmpl-601f21bc72f02b94451753b2591dae27 prompt=69 cached=15 thinking=False effort=none tokens=358 sha=53b136ff8de4 finish=stop rounds=71 accepted=289/448 ttft=0.098 decode=3.356 elapsed=3.454 queued=0.000 tok/s=106.4 cache=none\n2026-12-21T22:45:35.407078744Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:37.599313669Z [tensorfold] done chatcmpl-16eedeb594e2bef8cd082706289fb48f prompt=77 cached=15 thinking=False effort=none tokens=180 sha=d81bf7ccf899 finish=stop rounds=43 accepted=136/262 ttft=0.099 decode=2.076 elapsed=2.174 queued=0.000 tok/s=86.2 cache=none\n2026-12-21T22:45:37.599335237Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:41.602509563Z [tensorfold] done chatcmpl-e0c237de2680ae28c5e6651e35fb614d prompt=106 cached=15 thinking=False effort=none tokens=350 sha=c46a4018ba89 finish=length rounds=80 accepted=269/445 ttft=0.147 decode=3.856 elapsed=4.002 queued=0.000 tok/s=90.5 cache=none\n2026-12-21T22:45:41.602544475Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:43.645645637Z [tensorfold] done chatcmpl-6dc050d59bfbe5d0fd085a36832d34bb prompt=62 cached=15 thinking=False effort=none tokens=176 sha=e8f2ee3f6013 finish=stop rounds=45 accepted=131/209 ttft=0.089 decode=1.952 elapsed=2.041 queued=0.000 tok/s=89.6 cache=none\n2026-12-21T22:45:43.645680053Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:44.362204476Z [tensorfold] done chatcmpl-0e0ced78f3da757aac89996fb1ddca69 prompt=110 cached=15 thinking=False effort=none tokens=82 sha=77f6bf501f4a finish=stop rounds=10 accepted=73/74 ttft=0.154 decode=0.562 elapsed=0.716 queued=0.000 tok/s=144.1 cache=none\n2026-12-21T22:45:44.362236076Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:45.734755214Z [tensorfold] done chatcmpl-ede6d5567126733f24c3edf3343917c4 prompt=50 cached=15 thinking=False effort=none tokens=71 sha=6fe8273056f0 finish=stop rounds=35 accepted=38/107 ttft=0.084 decode=1.287 elapsed=1.371 queued=0.000 tok/s=54.4 cache=none\n2026-12-21T22:45:45.734789326Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:46.757364147Z [tensorfold] done chatcmpl-a6ca26d4f1dd8063bdf8f5f17f2f54be prompt=78 cached=15 thinking=False effort=none tokens=84 sha=17fab6fc5fbb finish=stop rounds=19 accepted=65/113 ttft=0.106 decode=0.915 elapsed=1.022 queued=0.000 tok/s=90.7 cache=none\n2026-12-21T22:45:46.757402035Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:49.084514744Z [tensorfold] done chatcmpl-d4ec05f3f8bef48d1873b10dd61c2035 prompt=7299 cached=15 thinking=False effort=none tokens=61 sha=909a8a98b00f finish=stop rounds=12 accepted=51/64 ttft=1.732 decode=0.594 elapsed=2.326 queued=0.000 tok/s=101.1 cache=none\n2026-12-21T22:45:49.084546664Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:45:54.706120550Z [tensorfold] done chatcmpl-46234131808d355f5922340cd4934cf2 prompt=47 cached=15 thinking=False effort=none tokens=299 sha=35d128a62cf4 finish=stop rounds=166 accepted=133/316 ttft=0.079 decode=5.542 elapsed=5.620 queued=0.000 tok/s=53.8 seed=1134663855966542508 cache=none\n2026-12-21T22:45:54.706154279Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:00.080743446Z [tensorfold] done chatcmpl-a7ba1e0d4c9d28c80a71d5b9586c45b8 prompt=48 cached=15 thinking=False effort=none tokens=292 sha=c02b956bc90b finish=stop rounds=150 accepted=144/371 ttft=0.082 decode=5.291 elapsed=5.373 queued=0.000 tok/s=55.0 seed=3008451156853828827 cache=none\n2026-12-21T22:46:00.080776502Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:05.470393514Z [tensorfold] done chatcmpl-55fb0d1293432ad041859d0e3f8f9668 prompt=49 cached=15 thinking=False effort=none tokens=291 sha=07e2825e6381 finish=stop rounds=151 accepted=139/334 ttft=0.085 decode=5.304 elapsed=5.388 queued=0.000 tok/s=54.7 seed=8620012210763886616 cache=none\n2026-12-21T22:46:05.470426634Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:05.527081411Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:09.287638117Z [tensorfold] done chatcmpl-68e94d26116fc4c8fc24f6a2f46acba1 prompt=441 cached=15 thinking=False effort=none tokens=256 sha=db695bf965d3 finish=length rounds=91 accepted=164/323 ttft=0.221 decode=3.540 elapsed=3.761 queued=0.001 tok/s=72.0 cache=none\n2026-12-21T22:46:09.306648081Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:12.900085706Z [tensorfold] done chatcmpl-3dd37e7b12dbbfa18eb59f00c06b0940 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=5a33977f8a30 finish=length rounds=93 accepted=162/327 ttft=0.043 decode=3.551 elapsed=3.594 queued=0.000 tok/s=71.8 cache=none\n2026-12-21T22:46:12.901331083Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:16.227099355Z [tensorfold] done chatcmpl-b49108e587ea60dfe696106727f5aa0f prompt=441 cached=436 thinking=False effort=none tokens=256 sha=5a33977f8a30 finish=length rounds=93 accepted=162/327 ttft=0.040 decode=3.286 elapsed=3.326 queued=0.000 tok/s=77.6 cache=none\n2026-12-21T22:46:16.259314326Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:16.259969303Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:19.980566325Z [tensorfold] done chatcmpl-7a04e6e5ec9a62f8d43a02a2e28e669a prompt=441 cached=436 thinking=False effort=none tokens=256 sha=0c12e4295619 finish=length rounds=98 accepted=158/290 ttft=0.041 decode=3.680 elapsed=3.722 queued=0.000 tok/s=69.3 cache=none\n2026-12-21T22:46:19.980597349Z [tensorfold] done chatcmpl-576c2f1e73d430b355ab77627e368860 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=0c12e4295619 finish=length rounds=98 accepted=158/290 ttft=0.081 decode=3.640 elapsed=3.722 queued=0.042 tok/s=70.0 cache=none\n2026-12-21T22:46:19.982405847Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:19.982432167Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:23.436362004Z [tensorfold] done chatcmpl-49838de74c457810d0f4df12dc34ee02 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=0c12e4295619 finish=length rounds=98 accepted=158/290 ttft=0.040 decode=3.414 elapsed=3.455 queued=0.000 tok/s=74.7 cache=none\n2026-12-21T22:46:23.436391524Z [tensorfold] done chatcmpl-fc4a3b284f5caa709055d9ce17d6ee20 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=0c12e4295619 finish=length rounds=98 accepted=158/290 ttft=0.080 decode=3.375 elapsed=3.455 queued=0.000 tok/s=75.6 cache=none\n2026-12-21T22:46:23.471039933Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:23.472271407Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:23.472365951Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:23.472594223Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:27.565419840Z [tensorfold] done chatcmpl-1ab9faf54c9beeb22918cb4ed1d4bd44 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=c57d42b278e3 finish=length rounds=102 accepted=153/282 ttft=0.040 decode=4.054 elapsed=4.095 queued=0.000 tok/s=62.9 cache=none\n2026-12-21T22:46:27.565459472Z [tensorfold] done chatcmpl-a277a7a8c7f1079357c0c4a82b9bf2b5 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=c57d42b278e3 finish=length rounds=102 accepted=153/282 ttft=0.082 decode=4.012 elapsed=4.094 queued=0.041 tok/s=63.6 cache=none\n2026-12-21T22:46:27.565462144Z [tensorfold] done chatcmpl-a6d1fa32b8ece33a31264b5b7d5a38a6 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=c57d42b278e3 finish=length rounds=102 accepted=153/282 ttft=0.123 decode=3.971 elapsed=4.094 queued=0.041 tok/s=64.2 cache=none\n2026-12-21T22:46:27.565464384Z [tensorfold] done chatcmpl-9198a23a4d9eab028c0a76a751ff6299 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=c57d42b278e3 finish=length rounds=102 accepted=153/282 ttft=0.162 decode=3.931 elapsed=4.094 queued=0.040 tok/s=64.9 cache=none\n2026-12-21T22:46:27.570413493Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:27.571144166Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:27.571752231Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:27.571869287Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:31.441957099Z [tensorfold] done chatcmpl-327d99aecf92afb6d1a6f2e3bf50e021 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=c57d42b278e3 finish=length rounds=102 accepted=153/282 ttft=0.049 decode=3.825 elapsed=3.874 queued=0.000 tok/s=66.7 cache=none\n2026-12-21T22:46:31.441979435Z [tensorfold] done chatcmpl-013128c80f925989030805805b233db2 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=c57d42b278e3 finish=length rounds=102 accepted=153/282 ttft=0.092 decode=3.782 elapsed=3.874 queued=0.048 tok/s=67.4 cache=none\n2026-12-21T22:46:31.441981179Z [tensorfold] done chatcmpl-bae0c91829a775ffe22113e88a039348 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=c57d42b278e3 finish=length rounds=102 accepted=153/282 ttft=0.135 decode=3.738 elapsed=3.873 queued=0.047 tok/s=68.2 cache=none\n2026-12-21T22:46:31.442262987Z [tensorfold] done chatcmpl-2ce35c10e273e3917fc94307f6aac23e prompt=441 cached=436 thinking=False effort=none tokens=256 sha=c57d42b278e3 finish=length rounds=102 accepted=153/282 ttft=0.176 decode=3.696 elapsed=3.872 queued=0.047 tok/s=69.0 cache=none\n2026-12-21T22:46:31.478405744Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:31.478425504Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:31.479555297Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:31.480041426Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:31.480818739Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:31.481089923Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:31.481294403Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:31.481616467Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:36.177594834Z [tensorfold] done chatcmpl-91f2fffd6002203655238d74b383d001 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.041 decode=4.659 elapsed=4.700 queued=0.000 tok/s=54.7 cache=none\n2026-12-21T22:46:36.177616562Z [tensorfold] done chatcmpl-556b51f50d0473f9ee72b93d4c915bb7 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.121 decode=4.578 elapsed=4.699 queued=0.041 tok/s=55.7 cache=none\n2026-12-21T22:46:36.177617826Z [tensorfold] done chatcmpl-9172f735a148f6e542e05cbf19c654d0 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.081 decode=4.618 elapsed=4.700 queued=0.000 tok/s=55.2 cache=none\n2026-12-21T22:46:36.177618962Z [tensorfold] done chatcmpl-5b583160ee67310a6b5022e63a6a3d6c prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.164 decode=4.535 elapsed=4.699 queued=0.041 tok/s=56.2 cache=none\n2026-12-21T22:46:36.177619890Z [tensorfold] done chatcmpl-c32756f78f3c6dc068c9e01f5cf1f4c2 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.246 decode=4.452 elapsed=4.698 queued=0.040 tok/s=57.3 cache=none\n2026-12-21T22:46:36.177620818Z [tensorfold] done chatcmpl-2c87f13dd3dc9c704a0f1445da027e1c prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.286 decode=4.411 elapsed=4.697 queued=0.040 tok/s=57.8 cache=none\n2026-12-21T22:46:36.177621746Z [tensorfold] done chatcmpl-7169fbb3335f0620e63fc4c2186a5f9d prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.326 decode=4.371 elapsed=4.697 queued=0.039 tok/s=58.3 cache=none\n2026-12-21T22:46:36.177829938Z [tensorfold] done chatcmpl-c880373fa3977972c1995075757bf730 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.205 decode=4.493 elapsed=4.698 queued=0.040 tok/s=56.8 cache=none\n2026-12-21T22:46:36.182020230Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:36.183451703Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:36.183768359Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:36.183940392Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:36.184006008Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:36.184133880Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:36.185198393Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:36.185461113Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n2026-12-21T22:46:40.602137949Z [tensorfold] done chatcmpl-14431a1496b81178933d7199edd31a77 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.088 decode=4.332 elapsed=4.421 queued=0.045 tok/s=58.9 cache=none\n2026-12-21T22:46:40.602202573Z [tensorfold] done chatcmpl-8ff61355a2e45f593adf25e138bfcb8c prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.047 decode=4.375 elapsed=4.422 queued=0.000 tok/s=58.3 cache=none\n2026-12-21T22:46:40.602206285Z [tensorfold] done chatcmpl-169297da6849c4bc7bb9a84e9bd4b643 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.132 decode=4.290 elapsed=4.421 queued=0.045 tok/s=59.4 cache=none\n2026-12-21T22:46:40.602447213Z [tensorfold] done chatcmpl-0fca937e4a40c281b7d44fa9e039a279 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.339 decode=4.081 elapsed=4.420 queued=0.044 tok/s=62.5 cache=none\n2026-12-21T22:46:40.602465149Z [tensorfold] done chatcmpl-58c3887dd1869f7968f6f1fc982b8784 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.174 decode=4.248 elapsed=4.422 queued=0.045 tok/s=60.0 cache=none\n2026-12-21T22:46:40.602466877Z [tensorfold] done chatcmpl-b948995c9957e0a8017a6e01585bde88 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.217 decode=4.206 elapsed=4.423 queued=0.045 tok/s=60.6 cache=none\n2026-12-21T22:46:40.602487773Z [tensorfold] done chatcmpl-14956002c1e2b324524a204eab9d6792 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.297 decode=4.124 elapsed=4.421 queued=0.044 tok/s=61.8 cache=none\n2026-12-21T22:46:40.602516557Z [tensorfold] done chatcmpl-04c5c176b7c99959f8f754d9af0ba9c4 prompt=441 cached=436 thinking=False effort=none tokens=256 sha=00652b82c0d0 finish=length rounds=97 accepted=158/280 ttft=0.256 decode=4.167 elapsed=4.422 queued=0.045 tok/s=61.2 cache=none\n2026-12-21T22:46:44.508288086Z [tensorfold] done chatcmpl-fc91ce90e8f79ed7f4adaa329f9d1cf1 prompt=51 cached=15 thinking=False effort=none tokens=199 sha=4bec9ad40a4b finish=stop rounds=111 accepted=88/272 ttft=0.089 decode=3.775 elapsed=3.864 queued=0.000 tok/s=52.4 cache=none\n2026-12-21T22:46:44.508317366Z [tensorfold] 127.0.0.1 \"POST /v1/chat/completions HTTP/1.1\" 200 -\n\n2026-12-21T22:44:13.754102482Z info: flashnext: opened shard model-00033-of-00033.safetensors in 881.6 ms (xnt=true)\n2026-12-21T22:44:13.944656251Z info: flashnext: TF_FLASHNEXT_FUSED_SPLIT=1: split-K lane calls of 2048 columns or more run on the fused form\n2026-12-21T22:44:13.960431950Z info: flashnext: opened shard model-00011-of-00033.safetensors in 15.2 ms (xnt=true)\n2026-12-21T22:44:14.235520344Z info: flashnext: opened shard model-00031-of-00033.safetensors in 275.1 ms (xnt=true)\n2026-12-21T22:44:14.869356651Z info: flashnext: opened shard model-00033-of-00033.safetensors in 633.9 ms (xnt=true)\n2026-12-21T22:44:16.841819127Z info: flashnext: opened shard model-00032-of-00033.safetensors in 1972.3 ms (xnt=true)\n2026-12-21T22:44:16.854015322Z info: flashnext: opened shard model-00030-of-00033.safetensors in 10.8 ms (xnt=true)\n2026-12-21T22:44:19.114151419Z info: flashnext: opened shard model-00012-of-00033.safetensors in 10.3 ms (xnt=true)\n2026-12-21T22:44:19.114172251Z info: flashnext: loaded fused CUDA XNT1 expert loader from /opt/tensorfold/native/bin/../lib/libxeno_xnt_cuda.so\n2026-12-21T22:44:19.616705969Z info: flashnext: rank 1/1 loaded layer 1/40\n2026-12-21T22:44:20.014934013Z info: flashnext: rank 1/1 loaded layer 2/40\n2026-12-21T22:44:20.649599999Z info: flashnext: rank 1/1 loaded layer 3/40\n2026-12-21T22:44:20.793238646Z info: flashnext: opened shard model-00013-of-00033.safetensors in 1.6 ms (xnt=true)\n2026-12-21T22:44:21.258087471Z info: flashnext: rank 1/1 loaded layer 4/40\n2026-12-21T22:44:21.859737499Z info: flashnext: rank 1/1 loaded layer 5/40\n2026-12-21T22:44:22.042927821Z info: flashnext: opened shard model-00014-of-00033.safetensors in 11.3 ms (xnt=true)\n2026-12-21T22:44:22.484170294Z info: flashnext: rank 1/1 loaded layer 6/40\n2026-12-21T22:44:23.083475047Z info: flashnext: rank 1/1 loaded layer 7/40\n2026-12-21T22:44:23.242277967Z info: flashnext: opened shard model-00015-of-00033.safetensors in 10.4 ms (xnt=true)\n2026-12-21T22:44:23.694192695Z info: flashnext: rank 1/1 loaded layer 8/40\n2026-12-21T22:44:24.328019947Z info: flashnext: rank 1/1 loaded layer 9/40\n2026-12-21T22:44:24.506091548Z info: flashnext: opened shard model-00016-of-00033.safetensors in 10.9 ms (xnt=true)\n2026-12-21T22:44:24.865729675Z info: flashnext: rank 1/1 loaded layer 10/40\n2026-12-21T22:44:25.550241393Z info: flashnext: rank 1/1 loaded layer 11/40\n2026-12-21T22:44:25.705762181Z info: flashnext: opened shard model-00017-of-00033.safetensors in 11.3 ms (xnt=true)\n2026-12-21T22:44:26.223399682Z info: flashnext: rank 1/1 loaded layer 12/40\n2026-12-21T22:44:26.763493727Z info: flashnext: rank 1/1 loaded layer 13/40\n2026-12-21T22:44:26.939793231Z info: flashnext: opened shard model-00018-of-00033.safetensors in 10.9 ms (xnt=true)\n2026-12-21T22:44:27.383636603Z info: flashnext: rank 1/1 loaded layer 14/40\n2026-12-21T22:44:28.019936270Z info: flashnext: rank 1/1 loaded layer 15/40\n2026-12-21T22:44:28.190739233Z info: flashnext: opened shard model-00019-of-00033.safetensors in 26.6 ms (xnt=true)\n2026-12-21T22:44:28.829536142Z info: flashnext: rank 1/1 loaded layer 16/40\n2026-12-21T22:44:29.518370959Z info: flashnext: rank 1/1 loaded layer 17/40\n2026-12-21T22:44:29.693498958Z info: flashnext: opened shard model-00020-of-00033.safetensors in 14.6 ms (xnt=true)\n2026-12-21T22:44:30.217535294Z info: flashnext: rank 1/1 loaded layer 18/40\n2026-12-21T22:44:30.739502830Z info: flashnext: rank 1/1 loaded layer 19/40\n2026-12-21T22:44:30.886042827Z info: flashnext: opened shard model-00021-of-00033.safetensors in 5.4 ms (xnt=true)\n2026-12-21T22:44:31.279502908Z info: flashnext: rank 1/1 loaded layer 20/40\n2026-12-21T22:44:31.764317587Z info: flashnext: rank 1/1 loaded layer 21/40\n2026-12-21T22:44:31.958147999Z info: flashnext: opened shard model-00022-of-00033.safetensors in 29.5 ms (xnt=true)\n2026-12-21T22:44:32.484646678Z info: flashnext: rank 1/1 loaded layer 22/40\n2026-12-21T22:44:33.165731229Z info: flashnext: rank 1/1 loaded layer 23/40\n2026-12-21T22:44:33.328376570Z info: flashnext: opened shard model-00023-of-00033.safetensors in 10.8 ms (xnt=true)\n2026-12-21T22:44:33.778477719Z info: flashnext: rank 1/1 loaded layer 24/40\n2026-12-21T22:44:34.463946981Z info: flashnext: rank 1/1 loaded layer 25/40\n2026-12-21T22:44:34.636339730Z info: flashnext: opened shard model-00024-of-00033.safetensors in 10.8 ms (xnt=true)\n2026-12-21T22:44:35.018686392Z info: flashnext: rank 1/1 loaded layer 26/40\n2026-12-21T22:44:35.468226732Z info: flashnext: rank 1/1 loaded layer 27/40\n2026-12-21T22:44:35.621760592Z info: flashnext: opened shard model-00025-of-00033.safetensors in 12.6 ms (xnt=true)\n2026-12-21T22:44:35.973359723Z info: flashnext: rank 1/1 loaded layer 28/40\n2026-12-21T22:44:36.346962959Z info: flashnext: rank 1/1 loaded layer 29/40\n2026-12-21T22:44:36.508935630Z info: flashnext: opened shard model-00026-of-00033.safetensors in 0.3 ms (xnt=true)\n2026-12-21T22:44:36.785235470Z info: flashnext: rank 1/1 loaded layer 30/40\n2026-12-21T22:44:37.178205124Z info: flashnext: rank 1/1 loaded layer 31/40\n2026-12-21T22:44:37.401648973Z info: flashnext: opened shard model-00027-of-00033.safetensors in 83.0 ms (xnt=true)\n2026-12-21T22:44:37.987322039Z info: flashnext: rank 1/1 loaded layer 32/40\n2026-12-21T22:44:38.768189233Z info: flashnext: rank 1/1 loaded layer 33/40\n2026-12-21T22:44:38.948206536Z info: flashnext: opened shard model-00028-of-00033.safetensors in 15.5 ms (xnt=true)\n2026-12-21T22:44:39.558394221Z info: flashnext: rank 1/1 loaded layer 34/40\n2026-12-21T22:44:40.436872709Z info: flashnext: rank 1/1 loaded layer 35/40\n2026-12-21T22:44:40.592215036Z info: flashnext: opened shard model-00029-of-00033.safetensors in 11.4 ms (xnt=true)\n2026-12-21T22:44:41.282639286Z info: flashnext: rank 1/1 loaded layer 36/40\n2026-12-21T22:44:42.154615537Z info: flashnext: rank 1/1 loaded layer 37/40\n2026-12-21T22:44:43.043104515Z info: flashnext: rank 1/1 loaded layer 38/40\n2026-12-21T22:44:43.726033734Z info: flashnext: rank 1/1 loaded layer 39/40\n2026-12-21T22:44:44.483776241Z info: flashnext: rank 1/1 loaded layer 40/40\n2026-12-21T22:44:45.283466942Z info: flashnext sidecar: loaded slot 0 gen=1 rank=1 dir=slots/slot_0\n2026-12-21T22:44:45.283501070Z info: flashnext sidecar: pre-allocated 40 layers x rank 8 (4-slot bank v2) from /sidecar\n2026-12-21T22:44:46.298792105Z info: flashnext: opened shard model-00011-of-00033.safetensors in 16.3 ms (xnt=true)\n2026-12-21T22:44:46.770180170Z info: flashnext: opened shard model-00031-of-00033.safetensors in 471.3 ms (xnt=true)\n2026-12-21T22:44:47.692862647Z info: flashnext: opened shard model-00033-of-00033.safetensors in 922.4 ms (xnt=true)\n2026-12-21T22:44:49.708345751Z info: flashnext: opened shard model-00032-of-00033.safetensors in 2015.8 ms (xnt=true)\n2026-12-21T22:44:49.720027806Z info: flashnext: opened shard model-00030-of-00033.safetensors in 10.6 ms (xnt=true)\n2026-12-21T22:44:52.860989767Z info: KV page groups: one page 3.71 MiB, 256 rows of the full group; full: layers not named, 14.82 KiB a token, 256 rows a page, 0 B padding (0.0 %); state run, in the pool: 263.66 MiB on 72 pages, 3.18 MiB padding (1.2 %)\n2026-12-21T22:44:53.395940967Z info: prompt cache: 87 tokens, resumed at 0, kept 2; 2 states, 124 MiB and 0 MiB spare of 8192 MiB (hits 0, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:44:53.437229196Z info: cuda_window_graph.HeadKey graphs: 4 calls, 1 captured, 0 updated, 0 replayed, 1 held\n2026-12-21T22:44:53.613314868Z info: cuda_window_graph.Key graphs: 5 calls, 1 captured, 0 updated, 0 replayed, 1 held\n2026-12-21T22:44:54.464556784Z info: prompt cache: 55 tokens, resumed at 15, kept 1; 3 states, 186 MiB and 0 MiB spare of 8192 MiB (hits 1, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:44:56.064194562Z info: prompt cache: 50 tokens, resumed at 15, kept 1; 4 states, 248 MiB and 0 MiB spare of 8192 MiB (hits 2, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:44:57.397431760Z info: prompt cache: 74 tokens, resumed at 15, kept 1; 5 states, 311 MiB and 0 MiB spare of 8192 MiB (hits 3, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:44:57.843443650Z info: prompt cache: 83 tokens, resumed at 15, kept 1; 6 states, 374 MiB and 0 MiB spare of 8192 MiB (hits 4, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:44:59.484588540Z info: prompt cache: 82 tokens, resumed at 15, kept 1; 7 states, 436 MiB and 0 MiB spare of 8192 MiB (hits 5, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:00.684369255Z info: prompt cache: 59 tokens, resumed at 15, kept 1; 8 states, 499 MiB and 0 MiB spare of 8192 MiB (hits 6, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:03.619958738Z info: prompt cache: 46 tokens, resumed at 15, kept 1; 9 states, 561 MiB and 0 MiB spare of 8192 MiB (hits 7, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:06.249030035Z info: prompt cache: 54 tokens, resumed at 15, kept 1; 10 states, 623 MiB and 0 MiB spare of 8192 MiB (hits 8, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:11.272472340Z info: prompt cache: 53 tokens, resumed at 15, kept 1; 11 states, 685 MiB and 0 MiB spare of 8192 MiB (hits 9, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:13.454769917Z info: prompt cache: 66 tokens, resumed at 15, kept 1; 12 states, 748 MiB and 0 MiB spare of 8192 MiB (hits 10, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:15.030786692Z info: prompt cache: 78 tokens, resumed at 15, kept 1; 13 states, 810 MiB and 0 MiB spare of 8192 MiB (hits 11, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:17.185526337Z info: prompt cache: 54 tokens, resumed at 15, kept 1; 14 states, 873 MiB and 0 MiB spare of 8192 MiB (hits 12, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:20.721727449Z info: prompt cache: 87 tokens, resumed at 15, kept 1; 15 states, 935 MiB and 0 MiB spare of 8192 MiB (hits 13, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:26.230781234Z info: prompt cache: 64 tokens, resumed at 15, kept 1; 16 states, 998 MiB and 0 MiB spare of 8192 MiB (hits 14, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:28.279598625Z info: prompt cache: 101 tokens, resumed at 15, kept 1; 17 states, 1061 MiB and 0 MiB spare of 8192 MiB (hits 15, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:30.710945425Z info: prompt cache: 110 tokens, resumed at 15, kept 1; 18 states, 1124 MiB and 0 MiB spare of 8192 MiB (hits 16, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:32.051118944Z info: prompt cache: 69 tokens, resumed at 15, kept 1; 19 states, 1186 MiB and 0 MiB spare of 8192 MiB (hits 17, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:35.523495228Z info: prompt cache: 77 tokens, resumed at 15, kept 1; 20 states, 1249 MiB and 0 MiB spare of 8192 MiB (hits 18, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:37.746834727Z info: prompt cache: 106 tokens, resumed at 15, kept 1; 21 states, 1312 MiB and 0 MiB spare of 8192 MiB (hits 19, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:41.692830504Z info: prompt cache: 62 tokens, resumed at 15, kept 1; 22 states, 1374 MiB and 0 MiB spare of 8192 MiB (hits 20, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:43.799771921Z info: prompt cache: 110 tokens, resumed at 15, kept 1; 23 states, 1437 MiB and 0 MiB spare of 8192 MiB (hits 21, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:44.447800425Z info: prompt cache: 50 tokens, resumed at 15, kept 1; 24 states, 1499 MiB and 0 MiB spare of 8192 MiB (hits 22, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:45.842022741Z info: prompt cache: 78 tokens, resumed at 15, kept 1; 25 states, 1562 MiB and 0 MiB spare of 8192 MiB (hits 23, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:48.490783353Z info: prompt cache: 7299 tokens, resumed at 15, kept 1; 26 states, 1729 MiB and 0 MiB spare of 8192 MiB (hits 24, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:49.164281953Z info: prompt cache: 47 tokens, resumed at 15, kept 1; 27 states, 1791 MiB and 0 MiB spare of 8192 MiB (hits 25, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:45:54.788985692Z info: prompt cache: 48 tokens, resumed at 15, kept 1; 28 states, 1854 MiB and 0 MiB spare of 8192 MiB (hits 26, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:00.166487254Z info: prompt cache: 49 tokens, resumed at 15, kept 1; 29 states, 1916 MiB and 0 MiB spare of 8192 MiB (hits 27, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:05.747444222Z info: prompt cache: 441 tokens, resumed at 15, kept 1; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 28, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:09.349458225Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 29, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:12.941156276Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 30, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:16.300264509Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 31, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:16.340235218Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 32, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:16.374355376Z info: cuda_window_graph.HeadManyKey graphs: 3 calls, 1 captured, 0 updated, 0 replayed, 1 held\n2026-12-21T22:46:16.643968377Z info: cuda_window_graph.SharedKey graphs: 8 calls, 1 captured, 0 updated, 0 replayed, 1 held\n2026-12-21T22:46:20.021859481Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 33, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:20.061970332Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 34, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:23.510878941Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 35, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:23.553600528Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 36, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:23.594227904Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 37, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:23.634071200Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 38, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:27.616541016Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 39, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:27.660290889Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 40, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:27.703898170Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 41, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:27.746485177Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 42, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:31.518518025Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 43, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:31.558959779Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 44, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:31.599791709Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 45, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:31.642625001Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 46, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:31.685078469Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 47, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:31.725783631Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 48, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:31.766475305Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 49, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:31.806429762Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 50, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:36.226656591Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 51, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:36.269868903Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 52, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:36.312287039Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 53, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:36.354572054Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 54, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:36.396613917Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 55, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:36.435983746Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 56, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:36.478715434Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 57, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:36.521202497Z info: prompt cache: 441 tokens, resumed at 436, kept 0; 30 states, 1984 MiB and 0 MiB spare of 8192 MiB (hits 58, misses 1, evicted 0, refused 0, failed 0, trimmed 0)\n2026-12-21T22:46:40.733063292Z info: prompt cache: 51 tokens, resumed at 15, kept 1; 31 states, 2046 MiB and 0 MiB spare of 8192 MiB (hits 59, misses 1, evicted 0, refused 0, failed 0, trimmed 0)",
+  "sidecar_alpha_proof": {
+    "prompt": "Write one short sentence describing a lighthouse during a storm.",
+    "alpha_0_before": {
+      "content": "Its beam swept the churning black water like a pale, desperate hand, reaching for ships it could not save.",
+      "usage": {
+        "prompt_tokens": 35,
+        "completion_tokens": 24,
+        "total_tokens": 59,
+        "prompt_tokens_details": {
+          "cached_tokens": 15
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "elapsed_s": 0.5083
+    },
+    "alpha_1": {
+      "content": "Its beam swept the churning black water, a pale and stubborn eye refusing to close against the howling dark.",
+      "usage": {
+        "prompt_tokens": 35,
+        "completion_tokens": 24,
+        "total_tokens": 59,
+        "prompt_tokens_details": {
+          "cached_tokens": 30
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "elapsed_s": 0.539
+    },
+    "alpha_8": null,
+    "alpha_0_after": {
+      "content": "Its beam swept the churning black water, a pale and desperate pulse against the howling dark.",
+      "usage": {
+        "prompt_tokens": 35,
+        "completion_tokens": 21,
+        "total_tokens": 56,
+        "prompt_tokens_details": {
+          "cached_tokens": 30
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "elapsed_s": 0.423
+    },
+    "changed_at_alpha_1": true,
+    "changed_at_alpha_8": null,
+    "restored_exact_at_alpha_0": false,
+    "same_container_id": true,
+    "same_started_at": true,
+    "sidecar_log_lines": [
+      "info: flashnext sidecar: loaded slot 0 gen=1 rank=1 dir=slots/slot_0",
+      "info: flashnext sidecar: pre-allocated 40 layers x rank 8 (4-slot bank v2) from /sidecar",
+      "info: flashnext sidecar: hot-swapped alphas -> [1.000,0.000,0.000,0.000]",
+      "info: flashnext sidecar: hot-swapped alphas -> [0.000,0.000,0.000,0.000]"
+    ],
+    "nocache_roundtrip": {
+      "prompt_a": "Write one vivid sentence about a lighthouse in a winter storm.",
+      "prompt_a_changed_at_alpha_1": true,
+      "prompt_b": "[ref:b] Describe a mountain peak at sunrise in one sentence.",
+      "prompt_b_alpha_0_before": "<ref:b>As dawn crept over the horizon, the mountain peak blazed first in molten gold, its snow-clad summit catching fire against a sky softening from indigo to rose",
+      "prompt_b_alpha_1": "[ref:a] As dawn breaks, the mountain peak catches the first golden rays, its snow-capped summit glowing like a beacon against the softening indigo sky.",
+      "prompt_b_alpha_0_after": "<ref:b>As dawn crept over the horizon, the mountain peak blazed crimson against a softening violet sky, its snow-capped summit catching the first golden rays as though crowned in fire",
+      "prompt_b_changed_at_alpha_1": true,
+      "prompt_b_prefix_restored_at_alpha_0": true,
+      "zero_base_reload": true
+    }
+  },
+  "post_swap_health": {
+    "docker_ps": "qwen4-35b-a3b-fp8\ttensorfold:levier-xeno-v1\tUp 2 minutes\nsparkDash\tsparkdash-sparkdash\tUp 3 seconds",
+    "models_8888_ok": true,
+    "sparkdash_5555_ok": true,
+    "mem_final": "total        used        free      shared  buff/cache   available\nMem:           121Gi        53Gi       2.7Gi        82Mi        66Gi        68Gi\nSwap:             0B          0B          0B"
+  },
+  "quality_check_rerun": {
+    "score": "7/7",
+    "rc": 0,
+    "note": "math_2 passed cleanly on rerun (exact answer 1184; initial run formatted with comma 1,184)"
+  },
+  "summary": {
+    "image": "tensorfold:levier-xeno-v1",
+    "image_id": "sha256:48499a8f90f485f46f61174446bd28371ff23d33d01daf727b0176c920554f83",
+    "zero_safetensors_files": 0,
+    "xnt_shards": 33,
+    "xnt_total_bytes": 75451673985,
+    "cold_boot_loaded_s": 40.3,
+    "cold_boot_wall_s": 40.77,
+    "available_ram_gib": 72.63,
+    "shared_ram_mib": 75,
+    "kv_pool_free_gib": 47.4,
+    "kv_pages_512k": 8717,
+    "kv_pages_gib": 31.55,
+    "model_gib": 37.84,
+    "quality_check_initial": "6/7",
+    "quality_check_rerun": "7/7",
+    "hard_quality_eval": "20/21",
+    "hard_quality_breakdown": {
+      "math": "6/6",
+      "code": "4/5",
+      "logic": "3/3",
+      "struct": "3/3",
+      "longctx": "1/1",
+      "prose_sampled": "3/3",
+      "mean_dist2": 0.97,
+      "mean_dist3": 0.997
+    },
+    "bench_openai_tok_s": {
+      "1": 73.96,
+      "2": 142.64,
+      "4": 256.84,
+      "8": 448.75
+    },
+    "bench_openai_ttft_ms_median": {
+      "1": 42.5,
+      "2": 61.6,
+      "4": 109.5,
+      "8": 191.5
+    },
+    "bench_openai_tpot_ms_median": {
+      "1": 13.41,
+      "2": 13.83,
+      "4": 15.21,
+      "8": 17.15
+    },
+    "french_chat_pass": true,
+    "french_chat_elapsed_s": 3.8649,
+    "sidecar_hotswap_verified": true,
+    "sidecar_zero_base_reload": true,
+    "sparkdash_5555_healthy": true,
+    "tensorfold_8888_healthy": true
+  }
+}
