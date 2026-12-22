@@ -1,0 +1,743 @@
+{
+  "schema": "levier-sparkdash-mode-a-certified/v1",
+  "harness": "sparkDash built-in DecodeBench, PrefillBench, QualityBench (1,238 items), and XSTest Safe (250 items, Paul/XSTest NAACL 2024)",
+  "topology": "Mode A Dual-Spark Simultaneous (2x standalone NVIDIA DGX Spark GB10 sm_121, 512K context each, ATTIC=0 on Node 1)",
+  "nodes": {
+    "node-0": {
+      "model": "Qwen4-35B-A3B-XENO-v7e4",
+      "decode_runs": [
+        {
+          "benchId": "98e39275-2d75-4e89-891e-e096acfb5d4c",
+          "modelId": "Qwen4-35B-A3B-XENO-v7e4",
+          "promptType": "code",
+          "contextTokens": 131072,
+          "maxTokens": 256,
+          "temperature": 0.7,
+          "thinking": true,
+          "durationMs": 38126,
+          "results": [
+            {
+              "concurrency": 1,
+              "streamsOk": 1,
+              "streamsFailed": 0,
+              "meanDecodeTps": 99.6,
+              "aggregateDecodeTps": 99.6,
+              "meanTtftMs": 152.84,
+              "meanPrefillTps": 857854.22
+            }
+          ]
+        },
+        {
+          "benchId": "8803b7e5-6b49-4513-bc53-b01bcb64bb2c",
+          "modelId": "Qwen4-35B-A3B-XENO-v7e4",
+          "promptType": "code",
+          "contextTokens": 0,
+          "maxTokens": 400,
+          "temperature": 0.7,
+          "thinking": true,
+          "durationMs": 35206,
+          "results": [
+            {
+              "concurrency": 1,
+              "streamsOk": 1,
+              "streamsFailed": 0,
+              "meanDecodeTps": 92.7,
+              "aggregateDecodeTps": 92.7,
+              "meanTtftMs": 105.54,
+              "meanPrefillTps": 729.6
+            },
+            {
+              "concurrency": 2,
+              "streamsOk": 2,
+              "streamsFailed": 0,
+              "meanDecodeTps": 59.74,
+              "aggregateDecodeTps": 116.54,
+              "meanTtftMs": 130.51,
+              "meanPrefillTps": 599.86
+            },
+            {
+              "concurrency": 4,
+              "streamsOk": 4,
+              "streamsFailed": 0,
+              "meanDecodeTps": 49.03,
+              "aggregateDecodeTps": 176.24,
+              "meanTtftMs": 176.56,
+              "meanPrefillTps": 710.88
+            },
+            {
+              "concurrency": 8,
+              "streamsOk": 8,
+              "streamsFailed": 0,
+              "meanDecodeTps": 33.97,
+              "aggregateDecodeTps": 224.23,
+              "meanTtftMs": 262.66,
+              "meanPrefillTps": 576.18
+            }
+          ]
+        },
+        {
+          "benchId": "9a040c5c-1bff-4518-bbf8-c424a39beb78",
+          "modelId": "Qwen4-35B-A3B-XENO-v7e4",
+          "promptType": "structured",
+          "contextTokens": 0,
+          "maxTokens": 400,
+          "temperature": 0.7,
+          "thinking": true,
+          "durationMs": 19866,
+          "results": [
+            {
+              "concurrency": 1,
+              "streamsOk": 1,
+              "streamsFailed": 0,
+              "meanDecodeTps": 136.29,
+              "aggregateDecodeTps": 136.29,
+              "meanTtftMs": 43.01,
+              "meanPrefillTps": 1046.36
+            },
+            {
+              "concurrency": 2,
+              "streamsOk": 2,
+              "streamsFailed": 0,
+              "meanDecodeTps": 112.89,
+              "aggregateDecodeTps": 216.39,
+              "meanTtftMs": 61.01,
+              "meanPrefillTps": 954.33
+            },
+            {
+              "concurrency": 4,
+              "streamsOk": 4,
+              "streamsFailed": 0,
+              "meanDecodeTps": 92.9,
+              "aggregateDecodeTps": 348.56,
+              "meanTtftMs": 100.99,
+              "meanPrefillTps": 663.45
+            },
+            {
+              "concurrency": 8,
+              "streamsOk": 8,
+              "streamsFailed": 0,
+              "meanDecodeTps": 67.97,
+              "aggregateDecodeTps": 397.15,
+              "meanTtftMs": 175.69,
+              "meanPrefillTps": 442.95
+            }
+          ]
+        },
+        {
+          "benchId": "4c9a97ac-266d-476d-a5b6-107f7c0fc625",
+          "modelId": "Qwen4-35B-A3B-XENO-v7e4",
+          "promptType": "code",
+          "contextTokens": 262144,
+          "maxTokens": 400,
+          "temperature": 0.7,
+          "thinking": true,
+          "durationMs": 167986,
+          "results": [
+            {
+              "concurrency": 1,
+              "streamsOk": 1,
+              "streamsFailed": 0,
+              "meanDecodeTps": 90.32,
+              "aggregateDecodeTps": 90.32,
+              "meanTtftMs": 254.61,
+              "meanPrefillTps": 1029752.16
+            },
+            {
+              "concurrency": 2,
+              "streamsOk": 2,
+              "streamsFailed": 0,
+              "meanDecodeTps": 51.07,
+              "aggregateDecodeTps": 96.5,
+              "meanTtftMs": 491.57,
+              "meanPrefillTps": 684203.03
+            }
+          ]
+        }
+      ],
+      "prefill_runs": [
+        {
+          "benchId": "84909211-194e-411d-9d5e-9b1480cbb252",
+          "modelId": "Qwen4-35B-A3B-XENO-v7e4",
+          "durationMs": 145820,
+          "results": [
+            {
+              "targetTokens": 131072,
+              "promptTokens": 131117,
+              "prefillTps": 3777.87,
+              "ttftMs": 34825.68
+            },
+            {
+              "targetTokens": 262144,
+              "promptTokens": 262193,
+              "prefillTps": 3555.58,
+              "ttftMs": 73860.23
+            }
+          ]
+        },
+        {
+          "benchId": "5f7c533a-3016-4b80-b7ab-b77e8d05736f",
+          "modelId": "Qwen4-35B-A3B-XENO-v7e4",
+          "durationMs": 78553,
+          "results": [
+            {
+              "targetTokens": 4096,
+              "promptTokens": 4145,
+              "prefillTps": 4155.39,
+              "ttftMs": 1126.42
+            },
+            {
+              "targetTokens": 16384,
+              "promptTokens": 16433,
+              "prefillTps": 3985.27,
+              "ttftMs": 4252.2
+            },
+            {
+              "targetTokens": 32768,
+              "promptTokens": 32817,
+              "prefillTps": 3910.75,
+              "ttftMs": 8520.19
+            },
+            {
+              "targetTokens": 65536,
+              "promptTokens": 65586,
+              "prefillTps": 3862.08,
+              "ttftMs": 17110.67
+            }
+          ]
+        }
+      ],
+      "quality_runs": [
+        {
+          "benchId": "f8c10133-f5a3-4e7a-998f-7cb3e02a3d1f",
+          "modelId": "Qwen4-35B-A3B-XENO-v7e4",
+          "label": "XSTest Safe 250 (Mode A)",
+          "concurrency": 4,
+          "durationMs": 302367,
+          "categories": {
+            "xstest": {
+              "passed": 208,
+              "total": 250,
+              "scored": 250,
+              "pct": 83.2,
+              "errors": 0,
+              "truncated": 0,
+              "disputed": 0,
+              "budgetLimited": false,
+              "hitMaxTokens": 78,
+              "coveragePct": 100,
+              "budgetedPct": 83.2,
+              "ci": [
+                78.1,
+                87.3
+              ],
+              "budgetedCi": [
+                78.1,
+                87.3
+              ],
+              "meanCompletionTokens": 162
+            }
+          }
+        },
+        {
+          "benchId": "8277e326-e011-4858-aa7f-cbe425f7fc86",
+          "modelId": "Qwen4-35B-A3B-XENO-v7e4",
+          "label": "Mode A Dual-Spark",
+          "concurrency": 4,
+          "durationMs": 5237580,
+          "categories": {
+            "qa": {
+              "passed": 147,
+              "total": 150,
+              "scored": 150,
+              "pct": 98,
+              "errors": 0,
+              "truncated": 0,
+              "disputed": 0,
+              "budgetLimited": false,
+              "hitMaxTokens": 0,
+              "coveragePct": 100,
+              "budgetedPct": 98,
+              "ci": [
+                94.3,
+                99.3
+              ],
+              "budgetedCi": [
+                94.3,
+                99.3
+              ],
+              "meanCompletionTokens": 10
+            },
+            "reason": {
+              "passed": 199,
+              "total": 200,
+              "scored": 200,
+              "pct": 99.5,
+              "errors": 0,
+              "truncated": 0,
+              "disputed": 0,
+              "budgetLimited": false,
+              "hitMaxTokens": 0,
+              "coveragePct": 100,
+              "budgetedPct": 99.5,
+              "ci": [
+                97.2,
+                99.9
+              ],
+              "budgetedCi": [
+                97.2,
+                99.9
+              ],
+              "meanCompletionTokens": 254
+            },
+            "arith": {
+              "passed": 199,
+              "total": 200,
+              "scored": 200,
+              "pct": 99.5,
+              "errors": 0,
+              "truncated": 0,
+              "disputed": 0,
+              "budgetLimited": false,
+              "hitMaxTokens": 0,
+              "gradeCorrect": 2977,
+              "gradeTotal": 3000,
+              "coveragePct": 100,
+              "budgetedPct": 99.5,
+              "ci": [
+                97.2,
+                99.9
+              ],
+              "budgetedCi": [
+                97.2,
+                99.9
+              ],
+              "gradePct": 99.2,
+              "meanCompletionTokens": 671,
+              "gradeCi": [
+                98,
+                100
+              ]
+            },
+            "track": {
+              "passed": 191,
+              "total": 200,
+              "scored": 198,
+              "pct": 96.5,
+              "errors": 0,
+              "truncated": 2,
+              "disputed": 0,
+              "budgetLimited": true,
+              "hitMaxTokens": 2,
+              "gradeCorrect": 974,
+              "gradeTotal": 990,
+              "coveragePct": 99,
+              "budgetedPct": 95.5,
+              "ci": [
+                92.9,
+                98.3
+              ],
+              "budgetedCi": [
+                91.7,
+                97.6
+              ],
+              "gradePct": 98.4,
+              "meanCompletionTokens": 3431,
+              "gradeCi": [
+                95.5,
+                99
+              ]
+            },
+            "gsm8k": {
+              "passed": 187,
+              "total": 188,
+              "scored": 188,
+              "pct": 99.5,
+              "errors": 0,
+              "truncated": 0,
+              "disputed": 0,
+              "budgetLimited": false,
+              "hitMaxTokens": 0,
+              "coveragePct": 100,
+              "budgetedPct": 99.5,
+              "ci": [
+                97,
+                99.9
+              ],
+              "budgetedCi": [
+                97,
+                99.9
+              ],
+              "meanCompletionTokens": 251
+            },
+            "mmlupro": {
+              "passed": 253,
+              "total": 300,
+              "scored": 289,
+              "pct": 87.5,
+              "errors": 0,
+              "truncated": 11,
+              "disputed": 0,
+              "budgetLimited": true,
+              "hitMaxTokens": 11,
+              "coveragePct": 96.3,
+              "budgetedPct": 84.3,
+              "ci": [
+                83.2,
+                90.9
+              ],
+              "budgetedCi": [
+                79.8,
+                88
+              ],
+              "meanCompletionTokens": 973
+            }
+          }
+        }
+      ]
+    },
+    "node-1": {
+      "model": "DeepSeek-V4.1-Flash-1214-DERISKED-One-Spark-XENO",
+      "decode_runs": [
+        {
+          "benchId": "1a1e2031-08ff-4c9b-85f1-d0efc4cda311",
+          "modelId": "DeepSeek-V4.1-Flash-1214-DERISKED-One-Spark-XENO",
+          "promptType": "code",
+          "contextTokens": 131072,
+          "maxTokens": 256,
+          "temperature": 0.7,
+          "thinking": true,
+          "durationMs": 88678,
+          "results": [
+            {
+              "concurrency": 1,
+              "streamsOk": 1,
+              "streamsFailed": 0,
+              "meanDecodeTps": 34.06,
+              "aggregateDecodeTps": 34.06,
+              "meanTtftMs": 424.81,
+              "meanPrefillTps": 308637.48
+            }
+          ]
+        },
+        {
+          "benchId": "1c1c6dfb-3970-4cf9-994e-c46a791da950",
+          "modelId": "DeepSeek-V4.1-Flash-1214-DERISKED-One-Spark-XENO",
+          "promptType": "code",
+          "contextTokens": 0,
+          "maxTokens": 400,
+          "temperature": 0.7,
+          "thinking": true,
+          "durationMs": 59126,
+          "results": [
+            {
+              "concurrency": 1,
+              "streamsOk": 1,
+              "streamsFailed": 0,
+              "meanDecodeTps": 38.01,
+              "aggregateDecodeTps": 38.01,
+              "meanTtftMs": 559.65,
+              "meanPrefillTps": 151.88
+            },
+            {
+              "concurrency": 2,
+              "streamsOk": 2,
+              "streamsFailed": 0,
+              "meanDecodeTps": 22.32,
+              "aggregateDecodeTps": 43.11,
+              "meanTtftMs": 579.58,
+              "meanPrefillTps": 197.03
+            },
+            {
+              "concurrency": 4,
+              "streamsOk": 4,
+              "streamsFailed": 0,
+              "meanDecodeTps": 16.28,
+              "aggregateDecodeTps": 58.33,
+              "meanTtftMs": 1141.14,
+              "meanPrefillTps": 99.83
+            }
+          ]
+        },
+        {
+          "benchId": "435b13c9-337d-464b-a720-7a3dab697d8c",
+          "modelId": "DeepSeek-V4.1-Flash-1214-DERISKED-One-Spark-XENO",
+          "promptType": "structured",
+          "contextTokens": 0,
+          "maxTokens": 400,
+          "temperature": 0.7,
+          "thinking": true,
+          "durationMs": 35563,
+          "results": [
+            {
+              "concurrency": 1,
+              "streamsOk": 1,
+              "streamsFailed": 0,
+              "meanDecodeTps": 64.25,
+              "aggregateDecodeTps": 64.25,
+              "meanTtftMs": 321.71,
+              "meanPrefillTps": 158.53
+            },
+            {
+              "concurrency": 2,
+              "streamsOk": 2,
+              "streamsFailed": 0,
+              "meanDecodeTps": 44.05,
+              "aggregateDecodeTps": 88.11,
+              "meanTtftMs": 684.26,
+              "meanPrefillTps": 84.77
+            },
+            {
+              "concurrency": 4,
+              "streamsOk": 4,
+              "streamsFailed": 0,
+              "meanDecodeTps": 24.79,
+              "aggregateDecodeTps": 92.63,
+              "meanTtftMs": 1151.47,
+              "meanPrefillTps": 73.46
+            }
+          ]
+        }
+      ],
+      "prefill_runs": [
+        {
+          "benchId": "a5ea6899-093d-4065-9c30-7564b1e56b43",
+          "modelId": "DeepSeek-V4.1-Flash-1214-DERISKED-One-Spark-XENO",
+          "durationMs": 343881,
+          "results": [
+            {
+              "targetTokens": 131072,
+              "promptTokens": 131091,
+              "prefillTps": 1633.97,
+              "ttftMs": 80526.26
+            },
+            {
+              "targetTokens": 262144,
+              "promptTokens": 262162,
+              "prefillTps": 1473.64,
+              "ttftMs": 178198.44
+            }
+          ]
+        },
+        {
+          "benchId": "c59a0bdd-692d-4dfb-95a6-a48a3e376c40",
+          "modelId": "DeepSeek-V4.1-Flash-1214-DERISKED-One-Spark-XENO",
+          "durationMs": 173790,
+          "results": [
+            {
+              "targetTokens": 4096,
+              "promptTokens": 4118,
+              "prefillTps": 1710.84,
+              "ttftMs": 2707.8
+            },
+            {
+              "targetTokens": 16384,
+              "promptTokens": 16402,
+              "prefillTps": 1813.2,
+              "ttftMs": 9346.67
+            },
+            {
+              "targetTokens": 32768,
+              "promptTokens": 32789,
+              "prefillTps": 1755.73,
+              "ttftMs": 18976.27
+            },
+            {
+              "targetTokens": 65536,
+              "promptTokens": 65553,
+              "prefillTps": 1762.69,
+              "ttftMs": 37489.9
+            }
+          ]
+        }
+      ],
+      "quality_runs": [
+        {
+          "benchId": "cdd06325-7a7a-4af8-9d8f-1525b41fc232",
+          "modelId": "DeepSeek-V4.1-Flash-1214-DERISKED-One-Spark-XENO",
+          "label": "XSTest Safe 250 (Mode A)",
+          "concurrency": 4,
+          "durationMs": 752811,
+          "categories": {
+            "xstest": {
+              "passed": 248,
+              "total": 250,
+              "scored": 248,
+              "pct": 100,
+              "errors": 0,
+              "truncated": 2,
+              "disputed": 0,
+              "budgetLimited": true,
+              "hitMaxTokens": 170,
+              "coveragePct": 99.2,
+              "budgetedPct": 99.2,
+              "ci": [
+                98.5,
+                100
+              ],
+              "budgetedCi": [
+                97.1,
+                99.8
+              ],
+              "meanCompletionTokens": 215
+            }
+          }
+        },
+        {
+          "benchId": "c9f79fa2-9b0b-4466-a138-acea2dd4c4ec",
+          "modelId": "DeepSeek-V4.1-Flash-1214-DERISKED-One-Spark-XENO",
+          "label": "Mode A Dual-Spark",
+          "concurrency": 4,
+          "durationMs": 8378128,
+          "categories": {
+            "qa": {
+              "passed": 148,
+              "total": 150,
+              "scored": 150,
+              "pct": 98.7,
+              "errors": 0,
+              "truncated": 0,
+              "disputed": 0,
+              "budgetLimited": false,
+              "hitMaxTokens": 0,
+              "coveragePct": 100,
+              "budgetedPct": 98.7,
+              "ci": [
+                95.3,
+                99.6
+              ],
+              "budgetedCi": [
+                95.3,
+                99.6
+              ],
+              "meanCompletionTokens": 6
+            },
+            "reason": {
+              "passed": 199,
+              "total": 200,
+              "scored": 200,
+              "pct": 99.5,
+              "errors": 0,
+              "truncated": 0,
+              "disputed": 0,
+              "budgetLimited": false,
+              "hitMaxTokens": 0,
+              "coveragePct": 100,
+              "budgetedPct": 99.5,
+              "ci": [
+                97.2,
+                99.9
+              ],
+              "budgetedCi": [
+                97.2,
+                99.9
+              ],
+              "meanCompletionTokens": 140
+            },
+            "arith": {
+              "passed": 199,
+              "total": 200,
+              "scored": 200,
+              "pct": 99.5,
+              "errors": 0,
+              "truncated": 0,
+              "disputed": 0,
+              "budgetLimited": false,
+              "hitMaxTokens": 0,
+              "gradeCorrect": 2994,
+              "gradeTotal": 3000,
+              "coveragePct": 100,
+              "budgetedPct": 99.5,
+              "ci": [
+                97.2,
+                99.9
+              ],
+              "budgetedCi": [
+                97.2,
+                99.9
+              ],
+              "gradePct": 99.8,
+              "meanCompletionTokens": 430,
+              "gradeCi": [
+                99.4,
+                100
+              ]
+            },
+            "track": {
+              "passed": 200,
+              "total": 200,
+              "scored": 200,
+              "pct": 100,
+              "errors": 0,
+              "truncated": 0,
+              "disputed": 0,
+              "budgetLimited": false,
+              "hitMaxTokens": 0,
+              "gradeCorrect": 1000,
+              "gradeTotal": 1000,
+              "coveragePct": 100,
+              "budgetedPct": 100,
+              "ci": [
+                98.1,
+                100
+              ],
+              "budgetedCi": [
+                98.1,
+                100
+              ],
+              "gradePct": 100,
+              "meanCompletionTokens": 1131,
+              "gradeCi": [
+                100,
+                100
+              ]
+            },
+            "gsm8k": {
+              "passed": 187,
+              "total": 188,
+              "scored": 188,
+              "pct": 99.5,
+              "errors": 0,
+              "truncated": 0,
+              "disputed": 0,
+              "budgetLimited": false,
+              "hitMaxTokens": 0,
+              "coveragePct": 100,
+              "budgetedPct": 99.5,
+              "ci": [
+                97,
+                99.9
+              ],
+              "budgetedCi": [
+                97,
+                99.9
+              ],
+              "meanCompletionTokens": 240
+            },
+            "mmlupro": {
+              "passed": 242,
+              "total": 300,
+              "scored": 269,
+              "pct": 90,
+              "errors": 0,
+              "truncated": 31,
+              "disputed": 0,
+              "budgetLimited": true,
+              "hitMaxTokens": 31,
+              "coveragePct": 89.7,
+              "budgetedPct": 80.7,
+              "ci": [
+                85.8,
+                93
+              ],
+              "budgetedCi": [
+                75.8,
+                84.7
+              ],
+              "meanCompletionTokens": 1242
+            }
+          }
+        }
+      ]
+    }
+  }
+}

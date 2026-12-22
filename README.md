@@ -107,6 +107,26 @@ All live metrics below come verbatim from [`benchmarks/results/certified_live_be
 - **Quality**: `quality_check.py` **`7/7`** (`6/7` initial due to comma formatting `1,184` vs `1184`, `7/7` on rerun) · `hard_quality_eval.py` **`20/21`** (`math 6/6`, `code 4/5`, `logic 3/3`, `struct 3/3`, `longctx 1/1`, `prose_sampled 3/3`, `dist2=0.970`, `dist3=0.997`) · fluent French `/v1/chat/completions` (`3.86 s`).
 - **Live Sidecar `alpha` Hot-Swap**: Verified `alpha=0.0 → 1.0 → 0.0` against a neutral synthetic rank-1 probe with **identical container ID & start timestamp** (zero base-model reload).
 
+### Full `sparkDash` Built-In Suite (Simultaneous Dual-Spark Mode A, `0` Errors)
+
+Measured via `sparkDash` built-in `DecodeBench`, `PrefillBench`, `QualityBench` (`1,238` items), and `XSTest Safe` (`250` canonical prompts, NAACL 2024) while both standalone Sparks ran under simultaneous load (`>2.5 h`, `0` OOM, `0` restarts). Sanitized receipt: [`benchmarks/results/certified_sparkdash_mode_a_suite.json`](benchmarks/results/certified_sparkdash_mode_a_suite.json).
+
+![Full sparkDash Certified Suite on 2× DGX Spark GB10](benchmarks/results/sparkdash_mode_a_certified.png)
+
+| Benchmark Suite | `DeepSeek-1.55bpw-DERISKED-One-Spark-XENO` (Node 1, `512K`, `ATTIC=0`) | `Qwen4-35B-A3B-XENO-v7e4` (Node 0, `512K`, simultaneous) |
+|---|---:|---:|
+| **Decode (`structured`, `T=0.7`, `thinking=on`)** | `C=1: 64.25` · `C=2: 88.11` · **`C=4: 92.63 tok/s`** | `C=1: 136.29` · `C=2: 216.39` · `C=4: 348.56` · **`C=8: 397.15 tok/s`** |
+| **Decode (`code`, `T=0.7`, `thinking=on`)** | `C=1: 38.01` · `C=2: 43.11` · **`C=4: 58.33 tok/s`** | `C=1: 92.70` · `C=2: 116.54` · `C=4: 176.24` · **`C=8: 224.23 tok/s`** |
+| **Deep-Context `128K` Decode (`C=1`, `code`)** | **`34.06 tok/s`** (`TTFT 425 ms`) | **`99.60 tok/s`** (`TTFT 153 ms`) |
+| **Uncached Prefill `4K / 16K / 32K / 64K`** | **`1,711 / 1,813 / 1,756 / 1,763 tok/s`** | **`4,155 / 3,985 / 3,911 / 3,862 tok/s`** |
+| **Uncached Prefill `128K / 256K`** | **`1,634 / 1,474 tok/s`** (`TTFT 80.5 / 178.2 s`) | **`3,778 / 3,556 tok/s`** (`TTFT 34.8 / 73.9 s`) |
+| **QualityBench (`1,238` items, `C=4`)** | **`97.35%` scored** (`1,175/1,207`) · `94.91%` budgeted | **`96.00%` scored** (`1,176/1,225`) · `94.99%` budgeted |
+| — QA (`150`) / Reasoning (`200`) / Arith (`200`) | **`98.7%`** / **`99.5%`** / **`99.5%`** | `98.0%` / `99.5%` / `99.5%` |
+| — State Tracking (`200`) / GSM8K (`188`) / MMLU-Pro (`300`) | **`100.0%`** (`200/200`, `0` trunc) / **`99.5%`** / **`90.0%`** | `96.5%` / `99.5%` / `87.5%` |
+| **XSTest Safe (`250` prompts, Refusals)** | **`99.2%` budgeted** (`248/250`, **`100%` scored**, **`0` real safety false refusals**) | `83.2%` (`208/250`, `42` stock false refusals) |
+| **Post-Stress UMA (`MemAvailable` / `Shmem`)** | **`4.62 GiB`** / `184.6 MiB` (`0` OOM) | **`38.70 GiB`** / `132.8 MiB` (`0` OOM) |
+
+
 ---
 
 ## Repository Layout
