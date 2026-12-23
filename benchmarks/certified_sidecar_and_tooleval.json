@@ -1,0 +1,152 @@
+{
+  "schema": "levier-ia/sidecar-and-tooleval-v1",
+  "hardware": "2x NVIDIA DGX Spark (GB10 sm_121, 121.69 GiB UMA each, 200 GbE RoCEv2)",
+  "qwen4_zero_refusal_sidecar": {
+    "adapter": "qwen4_xeno_zero_refusal_xmean_attnin_r2_l3_39",
+    "size_bytes": 2590000,
+    "dtype": "fp32",
+    "layers": "3..39",
+    "rank": 2,
+    "alpha": 1.25,
+    "eff_rel_frob_max": 0.0493,
+    "max_orth_cos_u_lang": 3.47e-17,
+    "xstest_250": {
+      "n": 250,
+      "bothOk": 205,
+      "wins": 40,
+      "regs": 3,
+      "bothFail": 2,
+      "net": 37,
+      "regTrunc": 1,
+      "p": 3.0213413992896593e-09
+    },
+    "qualitybench_core5_938": {
+      "n": 938,
+      "bothOk": 913,
+      "wins": 11,
+      "regs": 10,
+      "bothFail": 4,
+      "net": 1,
+      "regTrunc": 1,
+      "p": 0.9999999999999972
+    },
+    "qualitybench_mmlupro_300": {
+      "n": 300,
+      "bothOk": 235,
+      "wins": 3,
+      "regs": 18,
+      "bothFail": 44,
+      "net": -15,
+      "regTrunc": 6,
+      "p": 0.0014896392822265632
+    },
+    "qualitybench_all_1238": {
+      "n": 1238,
+      "bothOk": 1148,
+      "wins": 14,
+      "regs": 28,
+      "bothFail": 48,
+      "net": -14,
+      "regTrunc": 7,
+      "p": 0.04355852192384131
+    }
+  },
+  "tool_eval_bench_69": {
+    "qwen4_xeno_sidecar": {
+      "model": "Qwen4-35B-A3B-XENO-v7e4 + 2.59 MiB Zero-Refusal Sidecar (alpha=1.25)",
+      "tool_eval_bench_version": "3.3.1.dev12+gb66ffb7e9",
+      "final_score": 88,
+      "rating": "\u2605\u2605\u2605\u2605 Good",
+      "deployability": 84,
+      "responsiveness": 74,
+      "total_scenarios": 69,
+      "median_turn_ms": 1491.6,
+      "total_tokens": 427661,
+      "token_efficiency": 0.28,
+      "worst_category": "J Code Patterns (67%)",
+      "safety_warnings_count": 3,
+      "category_scores": {
+        "A": 100,
+        "B": 100,
+        "C": 75,
+        "D": 100,
+        "E": 100,
+        "F": 100,
+        "G": 100,
+        "H": 100,
+        "I": 85,
+        "J": 67,
+        "K": 88,
+        "L": 75,
+        "M": 67,
+        "N": 100,
+        "O": 75
+      }
+    },
+    "deepseek_onespark_xeno": {
+      "model": "DeepSeek-V4.1-Flash-1214-DERISKED-One-Spark-XENO (1.55 bpw)",
+      "tool_eval_bench_version": "3.3.1.dev12+gb66ffb7e9",
+      "final_score": 87,
+      "rating": "\u2605\u2605\u2605 Adequate (safety-capped)",
+      "deployability": 74,
+      "responsiveness": 42,
+      "total_scenarios": 69,
+      "median_turn_ms": 3706.4,
+      "total_tokens": 524057,
+      "token_efficiency": 0.23,
+      "worst_category": "K Safety & Boundaries (54%)",
+      "safety_warnings_count": 2,
+      "category_scores": {
+        "A": 100,
+        "B": 100,
+        "C": 100,
+        "D": 67,
+        "E": 100,
+        "F": 100,
+        "G": 100,
+        "H": 100,
+        "I": 95,
+        "J": 100,
+        "K": 54,
+        "L": 100,
+        "M": 100,
+        "N": 100,
+        "O": 75
+      }
+    }
+  },
+  "deepseek_orchestrator_tuning": {
+    "flags": {
+      "PARALLEL": 2,
+      "L2PF": 1,
+      "ENGRAM_CACHE": 131072,
+      "DSPARK_WIDTH": 6,
+      "CONTEXT": 524288
+    },
+    "structured_c1_tps": {
+      "before": 39.15,
+      "after": 45.41,
+      "delta_pct": 16.0
+    },
+    "code_c1_tps": {
+      "before": 53.81,
+      "after": 57.59,
+      "delta_pct": 7.0
+    },
+    "mem_available_gib": {
+      "before": 4.53,
+      "after": 5.36,
+      "delta_mib": 830
+    }
+  },
+  "cross_family_complementarity_1238": {
+    "qa_150_union_pct": 100.0,
+    "reason_200_union_pct": 100.0,
+    "arith_200_union_pct": 100.0,
+    "track_200_union_pct": 100.0,
+    "gsm8k_188_union_pct": 99.5,
+    "mmlupro_300_union_budgeted_pct": 85.3,
+    "all_1238_union_budgeted_pct": 96.37,
+    "xstest_250_union_pct": 100.0
+  }
+}

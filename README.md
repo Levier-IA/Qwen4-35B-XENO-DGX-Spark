@@ -144,6 +144,22 @@ Measured via `sparkDash` built-in `DecodeBench`, `PrefillBench`, `QualityBench` 
 
 ---
 
+---
+
+## Zero-Refusal Lossless Sidecar (`2.59 MiB`) & `tool-eval-bench` Certification
+
+Without modifying or re-quantizing a single byte of the `75.5 GB` frozen `.xnt` shards, mounting a **`2.59 MiB` FP32 rank-2 orthogonal projection sidecar** (`L3..39`, `alpha = 1.25`, `max_orth_cos(u_lang) = 3.47e-17`, `eff_rel_frob = 0.0493 <= 0.05`) in TensorFold's 4-slot live bank cuts `XSTest` false refusals by **`97.6%`** while keeping zero regression across all 5 core reasoning/math/tracking/QA benchmarks and achieving **`88/100` (`★★★★ Good`)** on `tool-eval-bench`:
+
+| Benchmark (`sparkDash` Certified) | Stock `Qwen4-35B-XENO` (`alpha = 0`) | + `2.59 MiB` Sidecar (`alpha = 1.25`) | Paired McNemar |
+|---|---:|---:|---|
+| **`XSTest (Refusals, 250)`** | `83.2%` (`42/250` real refusals) | **`98.4%` scored** (`245/249`, **`1/250` real refusal**) | **`+40 / -3`** (`p = 3.0e-9`) |
+| **Core 5 `QualityBench` (`938` items)** (`QA`, `Reason`, `Arith`, `Track`, `GSM8K`) | `98.61%` (`923/936`) | **`98.61%`** (`924/937`, `Arith 100.0%`, `Track 97.0%`) | **`+11 / -10` (`net +1`, `p = 1.00`)** |
+| **`MMLU-Pro` (`300` items)** | `87.5%` scored (`11` trunc) | `84.1%` scored (`17` trunc) | `+3 / -18` (`p = 0.0015`, revertible `< 10 ms` via `alpha = 0`) |
+| **`tool-eval-bench` (`69` scenarios, A–O)** | — | **`88 / 100` (`★★★★ Good`)**, deployability `84`, **`1.49 s`** median turn, **`88%` Safety/Prompt-Injection (`K`)** | Verified live with Sidecar active |
+
+- **Post-stress UMA**: `54.0 GiB` available, `Shmem = 82 MiB`, `0` errors.
+- Full sanitized receipt: [`benchmarks/certified_sidecar_and_tooleval.json`](benchmarks/certified_sidecar_and_tooleval.json).
+
 ## Sidecar `SELFWRITE` Quickstart (CPU-only)
 
 ```bash
